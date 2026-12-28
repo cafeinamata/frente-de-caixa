@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Vigia NFC-e América
 // @namespace    americaeletrica
-// @version      0.2.1
+// @version      0.3.0
 // @description  Com a lista de NFC-e do Bling aberta no caixa, imprime sozinho cada nota nova autorizada. Não emite, não cancela e não altera nota.
 // @match        https://www.bling.com.br/nfces.php*
 // @match        https://www.bling.com.br/doc.view.danfe.nfce.php*
@@ -13,11 +13,11 @@
   'use strict';
 // Núcleo do Vigia NFC-e: decide O QUE imprimir. Não sabe nada do Bling: recebe uma ponte.
 //   ponte.listar()        -> Promise<[{ id, numero, situacao }]>, só leitura. situacao: 'autorizada' | 'ja-impressa' | 'recusada' | 'outra'
-//   ponte.imprimir(nota)  -> Promise; rejeita se a impressão não foi aceita
+//   ponte.imprimir(nota)  -> Promise<{ certeza }>; rejeita se a nota não abriu. certeza falsa: passou pela janela do Chrome e pode ter sido cancelada
 // O id do Bling sempre cresce: nota nova é a que tem id maior que a maior de quando ligou (marca).
 // Regras: só nota que surgiu depois de ligar; só autorizada; cada nota no máximo uma vez, mesmo com recarga ou duas abas.
 function criarVigia({ ponte, guarda, avisar, agora = () => Date.now(), CFG = {} }) {
-  const cfg = { intervalo: 5000, espera: 15000, esperaImpressao: 30000, retomar: 3 * 60 * 1000, recuoMax: 30000, lembrar: 1000, muitas: 20, ...CFG };
+  const cfg = { intervalo: 5000, espera: 15000, esperaImpressao: 2 * 3600 * 1000, retomar: 3 * 60 * 1000, recuoMax: 30000, lembrar: 1000, muitas: 20, ...CFG };
   const K = 'ae-vigia-estado';
   // conhecidas: já existiam ou já foram tratadas. pendentes: surgiram depois, mas ainda sem autorização.
   let est = null, ocupado = false, falhas = 0, proxima = 0, parado = false;
@@ -74,7 +74,8 @@ function criarVigia({ ponte, guarda, avisar, agora = () => Date.now(), CFG = {} 
     try {
       while (fila.length && !parado) {
         const n = fila.shift();
-        try { await limite(Promise.resolve().then(() => ponte.imprimir(n)), cfg.esperaImpressao, 'A impressora não respondeu.'); avisar({ tipo: 'impressa', nota: n }); }
+        avisar({ tipo: 'imprimindo', nota: n });
+        try { const r = await limite(Promise.resolve().then(() => ponte.imprimir(n)), cfg.esperaImpressao, 'A impressora não respondeu.'); avisar({ tipo: 'impressa', nota: n, certeza: !(r && r.certeza === false) }); }
         catch (e) { avisar({ tipo: 'nao-imprimiu', nota: n, msg: e.message }); }   // não tenta de novo sozinho: pode já ter saído no papel
       }
     } finally { imprimindo = false; }
@@ -95,7 +96,7 @@ function umaAbaSo(assumir, esperar) {
   navigator.locks.request('ae-vigia-nfce', { ifAvailable: true }, (l) => { if (l) { assumir(); return new Promise(() => {}); } esperar(); return navigator.locks.request('ae-vigia-nfce', () => { assumir(); return new Promise(() => {}); }); });
 }
   // ---------- guardar e ler ----------
-  const LIGADO = 'ae-vigia-ligado', PULSO = 'ae-vigia-pulso', AVISO = 'ae-vigia-aviso', ESTADO = 'ae-vigia-estado', ANTES = 'ae-vigia-auto-antes';
+  const LIGADO = 'ae-vigia-ligado', PULSO = 'ae-vigia-pulso', AVISO = 'ae-vigia-aviso', ESTADO = 'ae-vigia-estado', ANTES = 'ae-vigia-auto-antes', JANELA = 'ae-vigia-janela', MANUAL = 'ae-vigia-manual';
   const AUTO = 'ae-pdv-auto-imprimir', PERFIL = 'ae-pdv-perfil';        // chaves do Frente de Caixa América
   const ler = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const gravar = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* sem espaço */ } };
@@ -124,13 +125,20 @@ function umaAbaSo(assumir, esperar) {
       f.textContent = t;
     };
     window.addEventListener('storage', (e) => { if (e.key === AVISO && ler(LIGADO) === '1') mostrar(e.newValue ? e.newValue.replace(/^\d+\|/, '') : ''); });
-    let avisou = false;
+    // Com a janela de impressão aberta o Chrome congela a aba da lista: quem avisa é esta aqui.
+    let avisou = false, janela = false;
     setInterval(() => {
+      const [desde, numero] = (ler(JANELA) || '').split('|'), ha = Date.now() - Number(desde || 0);
+      const esperando = ler(LIGADO) === '1' && !!desde && ha > 3000 && ha < 15 * 60000;
+      if (esperando && !janela) mostrar('A nota ' + numero + ' está esperando: vá na aba da lista de NFC-e e clique em Imprimir na janela do Chrome.');
+      if (!esperando && janela) mostrar('');
+      janela = esperando;
+      if (esperando) { avisou = false; return; }
       const sumiu = ler(LIGADO) === '1' && Date.now() - Number(ler(PULSO) || 0) > 90000;
       if (sumiu && !avisou) mostrar('A tela de NFC-e do Bling está fechada: as notas novas não estão sendo impressas. Abra a lista de NFC-e.');
       if (!sumiu && avisou) mostrar('');
       avisou = sumiu;
-    }, 15000);
+    }, 1500);
     return;
   }
   if (!/\/nfces\.php$/.test(location.pathname)) return;
@@ -190,13 +198,13 @@ function umaAbaSo(assumir, esperar) {
     const t = nomeSituacao(cod);
     return /^autorizada/i.test(t) ? 'autorizada' : /emitida danfe/i.test(t) ? 'ja-impressa' : /rejeitada|denegada/i.test(t) ? 'recusada' : 'outra';
   }
-  let demorou = false;
   const ponte = {
     listar: async () => (await pedir()).map((n) => ({ id: n.id, numero: String(n.numero || ''), situacao: situacao(n.situacao) })),
     imprimir: (n) => new Promise((ok, erro) => {
       const f = el('iframe', 'position:fixed;left:-2000px;top:0;width:420px;height:900px;border:0');
       f.name = QUADRO; f.src = 'doc.view.danfe.nfce.php?idNota=' + encodeURIComponent(n.id);
-      const fim = (g, v) => { setTimeout(() => f.remove(), 3000); g(v); };
+      const fim = (g, v) => { clearTimeout(prazo); gravar(JANELA, null); setTimeout(() => f.remove(), 3000); g(v); };
+      const prazo = setTimeout(() => fim(erro, new Error('O Bling demorou para abrir a nota.')), 30000);
       f.onload = async () => {
         try {
           const w = f.contentWindow, d = w.document;
@@ -205,8 +213,16 @@ function umaAbaSo(assumir, esperar) {
           if (!nativa) { nativa = w.print.bind(w); w.print = () => {}; }
           // espera o QR Code e as imagens
           await Promise.race([Promise.all([...d.images].filter((i) => !i.complete).map((i) => new Promise((r) => { i.onload = i.onerror = r; }))), new Promise((r) => setTimeout(r, 4000))]);
-          const t = Date.now(); w.focus(); nativa(); demorou = Date.now() - t > 1500;
-          fim(ok);
+          clearTimeout(prazo);
+          gravar(JANELA, Date.now() + '|' + n.numero);
+          await new Promise((r) => setTimeout(r, 200));     // deixa o quadro aparecer antes de a janela congelar a página
+          // print() volta na hora; quem diz que acabou é o afterprint. Direto leva menos de 1 s; com a janela, só depois que alguém clica.
+          // O Chrome não conta se a pessoa imprimiu ou cancelou.
+          const t = Date.now();
+          await new Promise((r) => { w.addEventListener('afterprint', r, { once: true }); w.focus(); nativa(); });
+          const certeza = Date.now() - t < 1500;
+          gravar(MANUAL, certeza ? null : '1');
+          fim(ok, { certeza });
         } catch (e) { fim(erro, e); }
       };
       f.onerror = () => fim(erro, new Error('O Bling não abriu a nota.'));
@@ -232,7 +248,7 @@ function umaAbaSo(assumir, esperar) {
     else if (espera) c.appendChild(el('div', '', 'Outra aba já está vigiando. Se ela fechar, esta assume.'));
     else c.appendChild(el('div', 'opacity:.8', hora ? 'Conferido às ' + hora + (ultima ? '. Última nota: ' + ultima.numero : '. Nenhuma nota desde ontem') : 'Lendo a lista...'));
     if (aviso) { const a = el('div', 'margin-top:8px;padding:8px 10px;border-radius:8px;background:#C8102E;cursor:pointer', aviso); a.title = 'Clique para fechar'; a.onclick = () => { alertar(''); desenhar(); }; c.appendChild(a); }
-    if (ligado && demorou) c.appendChild(el('div', 'margin-top:8px;padding:8px 10px;border-radius:8px;background:#FFC400;color:#1e1e1e', 'O Chrome está abrindo a janela de impressão e espera um clique. Para sair direto, abra o Chrome pelo atalho com --kiosk-printing.'));
+    if (ligado && ler(MANUAL)) c.appendChild(el('div', 'margin-top:8px;padding:8px 10px;border-radius:8px;background:#FFC400;color:#1e1e1e', 'A última impressão não saiu direto: o Chrome abriu a janela e esperou um clique. Para sair sozinho, abra o Chrome pelo atalho com --kiosk-printing.'));
     historico.slice(0, 5).forEach((h) => {
       const l = el('div', 'display:flex;gap:8px;align-items:center;margin-top:6px'), b = el('button', 'border:0;border-radius:6px;padding:4px 8px;font:600 12px Inter,system-ui,sans-serif;cursor:pointer;background:#444;color:#fff', 'Imprimir');
       l.appendChild(el('span', 'flex:1;' + (h.ruim ? 'color:#ff9aa8' : ''), h.hora + ' nota ' + h.nota.numero + ' ' + h.texto));
@@ -243,7 +259,7 @@ function umaAbaSo(assumir, esperar) {
     if (ligado && !espera && ultima && ultima.situacao === 'autorizada') { const t = el('button', BOTAO + 'background:#444;color:#fff', 'Testar: imprimir a nota ' + ultima.numero); t.onclick = () => { t.disabled = true; vigia.reimprimir(ultima); }; c.appendChild(t); }
     const b = el('button', BOTAO + (ligado ? 'background:#444;color:#fff' : 'background:#FFC400;color:#1e1e1e'), ligado ? 'Desligar' : 'Ligar neste computador');
     b.onclick = () => {
-      gravar(LIGADO, ligado ? null : '1'); gravar(ESTADO, null); gravar(AVISO, null); gravar(PULSO, String(Date.now()));
+      gravar(LIGADO, ligado ? null : '1'); gravar(ESTADO, null); gravar(AVISO, null); gravar(JANELA, null); gravar(MANUAL, null); gravar(PULSO, String(Date.now()));
       // o Frente de Caixa também imprime a nota emitida no caixa: com os dois ligados sairia em dobro
       if (!ligado) { if (ler(PERFIL) === 'caixa' && ler(AUTO) !== '0') { gravar(ANTES, ler(AUTO) || '1'); gravar(AUTO, '0'); } }
       else if (ler(ANTES)) { gravar(AUTO, ler(ANTES)); gravar(ANTES, null); }
@@ -255,7 +271,8 @@ function umaAbaSo(assumir, esperar) {
   function receber(a) {
     if (a.tipo === 'conferiu' || a.tipo === 'ligado') { hora = new Date().toLocaleTimeString('pt-BR'); gravar(PULSO, String(Date.now())); if (a.ultima) ultima = a.ultima; }
     if (a.tipo === 'ligado' && a.perdidas.length) { a.perdidas.forEach((n) => anotar(n, 'não impressa', true)); alertar(a.perdidas.length + ' nota(s) saíram com esta tela fechada e não foram impressas. Se precisar, clique em Imprimir.'); }
-    if (a.tipo === 'impressa') anotar(a.nota, 'enviada');
+    if (a.tipo === 'imprimindo') anotar(a.nota, 'abrindo. Se a janela do Chrome aparecer, clique em Imprimir');
+    if (a.tipo === 'impressa') anotar(a.nota, a.certeza ? 'enviada' : 'confira no papel', !a.certeza);
     if (a.tipo === 'ja-impressa') anotar(a.nota, 'já impressa');
     if (a.tipo === 'recusada') { anotar(a.nota, 'recusada', true); alertar('A nota ' + a.nota.numero + ' foi recusada e não será impressa. Veja o motivo no Bling.'); }
     if (a.tipo === 'nao-imprimiu') { anotar(a.nota, 'não impressa', true); alertar('A nota ' + a.nota.numero + ' não foi impressa. ' + a.msg); }
@@ -268,7 +285,7 @@ function umaAbaSo(assumir, esperar) {
     desenhar();
     if (ler(LIGADO) !== '1') return;
     umaAbaSo(() => {
-      espera = false; alertar(''); desenhar();
+      espera = false; alertar(''); gravar(JANELA, null); desenhar();
       vigia = criarVigia({ ponte, guarda: localStorage, avisar: receber });
       // dá tempo de a página pedir a lista dela, que serve de modelo
       let voltas = 0;
