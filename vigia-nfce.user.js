@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Vigia NFC-e América
 // @namespace    americaeletrica
-// @version      0.2.0
+// @version      0.2.1
 // @description  Com a lista de NFC-e do Bling aberta no caixa, imprime sozinho cada nota nova autorizada. Não emite, não cancela e não altera nota.
 // @match        https://www.bling.com.br/nfces.php*
 // @match        https://www.bling.com.br/doc.view.danfe.nfce.php*
@@ -237,9 +237,10 @@ function umaAbaSo(assumir, esperar) {
       const l = el('div', 'display:flex;gap:8px;align-items:center;margin-top:6px'), b = el('button', 'border:0;border-radius:6px;padding:4px 8px;font:600 12px Inter,system-ui,sans-serif;cursor:pointer;background:#444;color:#fff', 'Imprimir');
       l.appendChild(el('span', 'flex:1;' + (h.ruim ? 'color:#ff9aa8' : ''), h.hora + ' nota ' + h.nota.numero + ' ' + h.texto));
       b.onclick = () => { b.disabled = true; if (vigia) vigia.reimprimir(h.nota); };
-      l.appendChild(b); c.appendChild(l);
+      if (h.nota.situacao !== 'recusada') l.appendChild(b);
+      c.appendChild(l);
     });
-    if (ligado && !espera && ultima) { const t = el('button', BOTAO + 'background:#444;color:#fff', 'Testar: imprimir a nota ' + ultima.numero); t.onclick = () => { t.disabled = true; vigia.reimprimir(ultima); }; c.appendChild(t); }
+    if (ligado && !espera && ultima && ultima.situacao === 'autorizada') { const t = el('button', BOTAO + 'background:#444;color:#fff', 'Testar: imprimir a nota ' + ultima.numero); t.onclick = () => { t.disabled = true; vigia.reimprimir(ultima); }; c.appendChild(t); }
     const b = el('button', BOTAO + (ligado ? 'background:#444;color:#fff' : 'background:#FFC400;color:#1e1e1e'), ligado ? 'Desligar' : 'Ligar neste computador');
     b.onclick = () => {
       gravar(LIGADO, ligado ? null : '1'); gravar(ESTADO, null); gravar(AVISO, null); gravar(PULSO, String(Date.now()));
