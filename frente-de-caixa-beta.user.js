@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.2
+// @version      4.0.0-beta.3
 // @description  Telas novas do balcão com dados de exemplo, para experimentar. Não grava no Bling, não chega ao caixa e não emite nota. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -63,6 +63,17 @@
     const aviso = el('p', { class: 'ae-aviso', role: 'alert' });
     const caixa = el('div', { class: 'ae-app ae-pdv-ui' }, cab, corpo, aviso, pe);
     onde.append(caixa);
+    // no Bling, a tela fica só sobre o painel "Venda": menu e lista de pedidos continuam à vista
+    // opcoes.sobre = seletor do painel; opcoes.folga = altura reservada no alto. Painel ausente ou pequeno: página inteira
+    function encaixar() {
+      if (!caixa.isConnected) { window.removeEventListener('resize', encaixar); if (olho) olho.disconnect(); return; }
+      const p = document.querySelector(opcoes.sobre), r = p && p.getBoundingClientRect(), d = document.documentElement;
+      const cabe = r && r.width >= 860 && r.height >= 440 && r.top >= 0 && r.bottom <= innerHeight + 1;
+      caixa.style.inset = cabe ? [r.top + (opcoes.folga || 0), d.clientWidth - r.right, innerHeight - r.bottom, r.left].map((x) => Math.max(0, Math.round(x)) + 'px').join(' ') : '';
+      if (opcoes.aoEncaixar) opcoes.aoEncaixar(cabe ? r : null);
+    }
+    const olho = opcoes.sobre && window.ResizeObserver ? new ResizeObserver(encaixar) : null;
+    if (opcoes.sobre) { const p = document.querySelector(opcoes.sobre); if (olho && p) olho.observe(p); window.addEventListener('resize', encaixar); encaixar(); }
     // atalhos do Bling não disparam por baixo da nossa tela
     caixa.addEventListener('keydown', (e) => { if (e.key !== 'F1') e.stopPropagation(); });
 
@@ -1298,13 +1309,16 @@ AE.secao = '';
   // eslint-disable-next-line no-undef
   const loja = () => (typeof store !== 'undefined' ? store : window.store);
 
+  // número escrito como texto: guarda só o jeito de escrever ("9.999,99"), para saber se é vírgula ou ponto
+  const NUMERICO = /pre[cç]o|valor|quant|qtd|desc|total|estoque|saldo|unit/i;
+  const jeito = (k, x) => (typeof x === 'string' && NUMERICO.test(k) && /^\s*-?[\d.,]{1,14}\s*$/.test(x) ? 'texto ' + x.trim().replace(/\d/g, '9') : null);
   function forma(v, prof, vistos) {
     if (v === null) return 'null';
     if (Array.isArray(v)) return v.length ? [forma(v[0], prof - 1, vistos)] : [];
     if (typeof v !== 'object') return typeof v;
     if (v.nodeType || v === window || vistos.includes(v) || prof <= 0) return 'objeto';
     const r = {};
-    Object.keys(v).slice(0, 80).forEach((k) => { r[limpo(k)] = tentar(() => forma(v[k], prof - 1, vistos.concat([v]))); });
+    Object.keys(v).slice(0, 80).forEach((k) => { r[limpo(k)] = tentar(() => jeito(k, v[k]) || forma(v[k], prof - 1, vistos.concat([v]))); });
     return r;
   }
   function campos() {
@@ -1355,26 +1369,46 @@ AE.secao = '';
       return { nome: k, parametros: par.split(',').map((x) => x.split('=')[0].trim()).filter((x) => /^[\w$.]+$/.test(x)), chama: phps(s) };
     }));
   }
+  // mesma busca que o Bling faz quando alguém digita; guarda só os nomes e os tipos do primeiro resultado
+  function busca(id, termo) {
+    const $ = window.jQuery, e = document.getElementById(id), a = $ && e && ($(e).data('ui-autocomplete') || $(e).data('autocomplete'));
+    if (!a || typeof a.source !== 'function') return Promise.resolve('sem busca');
+    return new Promise((ok) => {
+      setTimeout(() => ok('não respondeu'), 6000);
+      try { a.source({ term: termo }, (l) => ok({ resultados: Array.isArray(l) ? Math.min(l.length, 50) : typeof l, formato: tentar(() => forma(l, 4, [])) })); } catch (x) { ok('erro ao buscar'); }
+    });
+  }
+  async function buscas() {
+    const r = {};
+    for (const [id, termo] of [['nome_vendedor', 'a'], ['nomeVendedor', 'a'], ['contato', 'consumidor'], ['busca_produto', 'cabo'], ['produto', 'cabo']]) if (document.getElementById(id)) r[id] = await busca(id, termo);
+    return r;
+  }
   function globais() {
     const f = document.createElement('iframe'); f.style.display = 'none'; document.body.append(f);
     const base = new Set(Object.getOwnPropertyNames(f.contentWindow)); f.remove();
     return Object.getOwnPropertyNames(window).filter((k) => !base.has(k) && !/^\d+$/.test(k)).slice(0, 600).map((k) => limpo(k) + ': ' + tentar(() => typeof window[k]));
   }
-  function baixar() {
+  let ocupado = false;
+  async function baixar() {
+    if (ocupado) return;
+    ocupado = true;
     const r = {
-      pagina: location.pathname + (/^#[a-z]+$/i.test(location.hash) ? location.hash : ''), versao: '1.0.1',
+      pagina: location.pathname + (/^#[a-z]+$/i.test(location.hash) ? location.hash : ''), versao: '1.1.0',
       campos: tentar(campos),
       delegados: tentar(delegados),
       posicoes: tentar(posicoes),
       estado: tentar(() => forma(loja().state, 6, [])),
       frenteCaixa: window.frenteCaixa ? tentar(() => funcoes(window.frenteCaixa)) : 'não existe',
       globais: tentar(globais),
+      formasPagamento: tentar(() => forma(window.formasPagamento, 4, [])),
+      buscas: await buscas().catch(() => 'erro ao ler'),
       enderecos: tentar(() => [...new Set(performance.getEntriesByType('resource').filter((x) => /xmlhttprequest|fetch/.test(x.initiatorType)).map((x) => limpo(new URL(x.name).pathname)))]),
     };
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 1)], { type: 'application/json' }));
     a.download = 'raio-x-' + (location.pathname.includes('orcamentos') ? 'orcamento' : 'caixa') + '.json';
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    ocupado = false;
   }
   AE.raioX = baixar;
 })();
@@ -1383,7 +1417,7 @@ AE.secao = '';
 // As telas usam dados de exemplo (AE.falso); nenhuma função do Bling é chamada.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.2', el = AE.el;
+  const VERSAO = '4.0.0-beta.3', el = AE.el;
   AE.falso.clientes.forEach((c) => { c.telefone = ''; });
   AE.falso.produtos.forEach((p) => { p.gtin = p.codigo; });
   let n = 0;
@@ -1620,7 +1654,8 @@ body:has(.ae-app) #ae-pdv-barra{display:none!important}
   function abrir() {
     if (document.querySelector('.ae-app')) return;
     mostrarMenu(false); barra.hidden = true; AE.ajudaDesligada = false;
-    document.body.append(faixa); AE.iniciar(document.body, { telaNormal: fechar });
+    document.body.append(faixa); AE.iniciar(document.body, { telaNormal: fechar, sobre: 'div.container-painel-base', folga: 44,
+      aoEncaixar: (r) => { faixa.style.cssText = r ? 'top:' + Math.round(r.top) + 'px;left:' + Math.round(r.left) + 'px;right:' + Math.round(document.documentElement.clientWidth - r.right) + 'px' : ''; } });
   }
   function fechar() {
     if (AE.fecharAjuda) AE.fecharAjuda();
