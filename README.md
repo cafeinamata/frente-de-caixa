@@ -6,7 +6,7 @@ Telas novas do balcão para **experimentar**, com vendedores, clientes e produto
 - Funciona **ao lado** do script 3.0.3, que continua ligado e igual. As vendas de verdade seguem por ele.
 
 ## Instalar (uma vez em cada computador)
-1. No Chrome que já tem o Tampermonkey, abra o arquivo `frente-de-caixa-beta.user.js` aqui no GitHub e clique em **Raw**.
+1. No Chrome que já tem o Tampermonkey, abra [este link de instalação](https://github.com/cafeinamata/frente-de-caixa/raw/claude/project-thread-5p0wyt/frente-de-caixa-beta.user.js).
 2. O Tampermonkey abre uma página de instalação. Confira o nome **BETA Frente de Caixa América (só teste, não grava)** e clique em **Instalar**.
    - Se não abrir: ícone do Tampermonkey > **Criar um novo script**, apague tudo, cole o conteúdo do arquivo e salve com Ctrl+S.
 3. Abra ou recarregue o Frente de Caixa do Bling. No alto, à direita, aparecem dois botões azuis.
