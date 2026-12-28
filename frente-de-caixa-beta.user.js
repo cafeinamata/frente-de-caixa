@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.1
+// @version      4.0.0-beta.2
 // @description  Telas novas do balcão com dados de exemplo, para experimentar. Não grava no Bling, não chega ao caixa e não emite nota. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -382,7 +382,7 @@
 
   // ---------- regras da loja: mudar só aqui ----------
   const REGRAS = AE.regrasProdutos = {
-    limiteDescontoPct: 10,     // máximo que o funcionário dá sozinho (definido pelo Alisson em 28/12/2026)
+    limiteDescontoPct: 10,     // máximo que o funcionário dá sozinho
     acimaDoLimite: 'bloqueia', // 'bloqueia' ou 'avisa'
     esperaBuscaMs: 250,
     limiteBuscaMs: 10000,      // depois disso avisa que o Bling não respondeu
@@ -454,7 +454,7 @@
     if (!d.valor || !subtotal) return null;
     if (d.tipo === 'pct' ? d.valor >= 100 : d.valor >= subtotal) return { msg: 'O desconto não pode ser igual ou maior que o total dos produtos.', foco, ajuda };
     if (REGRAS.acimaDoLimite === 'bloqueia' && passouDoLimite(venda) && !liberado(venda)) // sem ajuda: o painel abriria por cima do botão de liberar
-      return { msg: 'O desconto máximo é ' + numero(REGRAS.limiteDescontoPct) + '%. Diminua o desconto ou chame o Alisson para liberar com a senha.', foco, limite: true };
+      return { msg: 'O desconto máximo é ' + numero(REGRAS.limiteDescontoPct) + '%. Diminua o desconto ou chame o gerente para liberar com a senha.', foco, limite: true };
     return null;
   }
 
@@ -679,7 +679,7 @@
       if (!(p && p.limite)) painel = '';
       libera.hidden = !(p && p.limite) && !ok;
       if (ok) libera.replaceChildren(el('p', { class: 't2-ok', role: 'status' }, 'Liberado pelo gerente: ' + numero(venda.liberacao.pct) + '% nesta venda. Se mudar algo, precisa liberar de novo.'));
-      else if (!painel) libera.replaceChildren(el('button', { type: 'button', onclick: () => abrirPainel(gerente.temSenha() ? 'liberar' : 'cadastrar') }, gerente.temSenha() ? 'Liberar com a senha do gerente' : 'Cadastrar a senha do gerente (só o Alisson)'));
+      else if (!painel) libera.replaceChildren(el('button', { type: 'button', onclick: () => abrirPainel(gerente.temSenha() ? 'liberar' : 'cadastrar') }, gerente.temSenha() ? 'Liberar com a senha do gerente' : 'Cadastrar a senha do gerente (só o gerente)'));
     }
     function pintarContas() {
       pintarLibera();
@@ -688,7 +688,7 @@
       desc.placeholder = modo === 'fechar' ? 'Valor final, ex.: 100,00' : modo === 'pct' ? 'Ex.: 5' : 'Ex.: 10,00';
       let msg = p ? p.msg : '';
       if (venda.desconto.valor === -1) msg = modo === 'fechar' && n !== null && Math.round(n * 100) > t.subtotal ? '"Fechar por" está maior que a soma dos produtos (' + reais(t.subtotal) + ').' : 'Digite só o número, por exemplo ' + (modo === 'pct' ? '5 ou 2,5.' : '100 ou 99,90.');
-      if (!msg && t.subtotal && passouDoLimite(venda) && !liberado(venda)) msg = 'Desconto acima de ' + numero(REGRAS.limiteDescontoPct) + '%. Confirme com o Alisson.';
+      if (!msg && t.subtotal && passouDoLimite(venda) && !liberado(venda)) msg = 'Desconto acima de ' + numero(REGRAS.limiteDescontoPct) + '%. Confirme com o gerente.';
       descErro.textContent = msg; descErro.hidden = !msg;
       desc.classList.toggle('ruim', !!p); desc.setAttribute('aria-invalid', String(!!p));
       const lin = (a, b, g) => el('div', { class: 't2-lin' + (g ? ' t2-g' : '') }, el('span', {}, a), el('span', {}, b));
@@ -902,7 +902,7 @@
   let travado = false;
   let duvida = ''; // venda que o Bling recebeu mas não confirmou
   const impressao = (v) => JSON.stringify([v.vendedor, v.cliente, v.itens, v.desconto, v.pagamento]);
-  const enviado = (numero) => ({ ok: true, numero, msg: 'Pedido ' + numero + ' enviado para o caixa.' });
+  const enviado = (numero) => ({ ok: true, numero, msg: 'TESTE: esta venda não vale. Nada foi para o caixa nem para o Bling.' });
   const SEM_CONFIRMACAO = 'O Bling não confirmou se salvou. Olhe a lista de pedidos do caixa antes de clicar em enviar de novo.';
 
   async function concluir(venda, bling) {
@@ -948,7 +948,7 @@
 (function () {
   'use strict';
   const EMPRESA = 'AMÉRICA COMERCIAL ELÉTRICA LTDA';
-  const EMPRESA_DADOS = 'CNPJ 12.468.426/0001-53 · Av. Guarapiranga, 4011 · Guarapiranga · São Paulo/SP · CEP 04911-015';
+  const EMPRESA_DADOS = 'TESTE: orçamento de exemplo, sem valor';
   const VALIDADE_PADRAO = '7';
   const LIMITE_MS = 30000; // sem resposta nesse tempo = não dá para saber se salvou
   const { el, reais } = AE;
@@ -971,7 +971,7 @@
 
   function texto(v) {
     const p = dados(v), t = AE.totais(v);
-    const l = ['*Orçamento nº ' + p.numero + '* – América Elétrica', ''];
+    const l = ['*TESTE, SEM VALOR: orçamento nº ' + p.numero + '* – América Elétrica', ''];
     v.itens.forEach((i) => l.push('• ' + qtd(i.qtd) + ' ' + i.unidade + ' ' + i.nome + ' – ' + reais(AE.linha(i))));
     l.push('');
     if (t.desconto) l.push('Produtos: ' + reais(t.subtotal), 'Desconto: ' + reais(t.desconto));
@@ -1060,7 +1060,7 @@ ${p.pagamentoTexto.trim() ? `<p>Pagamento combinado: ${esc(p.pagamentoTexto.trim
         info.replaceChildren(el('label', { class: 'ae-campo' }, 'Não consegui copiar sozinho. Copie este texto com Ctrl+C:', c)); c.focus(); c.select();
       }
     };
-    return el('section', { class: 'tp-pronta' }, el('h2', { id: 'tp-numero', tabIndex: -1 }, 'Orçamento nº ' + v.proposta.numero + ' salvo'),
+    return el('section', { class: 'tp-pronta' }, el('h2', { id: 'tp-numero', tabIndex: -1 }, 'TESTE: este orçamento não vale (' + v.proposta.numero + ')'),
       el('p', {}, v.cliente.nome + ' · ', el('strong', {}, reais(AE.totais(v).total)), ' · válido até ' + validoAte(v)),
       el('div', { class: 'tp-botoes' }, el('button', { type: 'button', id: 'tp-imprimir', onclick: imprimir }, 'Imprimir ou salvar em PDF'),
         el('button', { type: 'button', id: 'tp-whats', onclick: copiar }, fone ? 'Copiar texto e abrir o WhatsApp' : 'Copiar texto para o WhatsApp')), info);
@@ -1089,7 +1089,7 @@ ${p.pagamentoTexto.trim() ? `<p>Pagamento combinado: ${esc(p.pagamentoTexto.trim
     },
     desmontar() { onde = null; const f = document.getElementById('tp-papel'); if (f) f.remove(); },
     async concluir(v, bling, app) {
-      if (salva(v)) return { ok: true, numero: v.proposta.numero, msg: 'Orçamento nº ' + v.proposta.numero + ' salvo. Pode atender o próximo cliente.' };
+      if (salva(v)) return { ok: true, numero: v.proposta.numero, msg: 'TESTE: este orçamento não vale. Nada foi salvo no Bling.' };
       const p = v.proposta;
       const parar = () => { redesenhar(); const c = document.getElementById('tp-duvida'); if (c) c.focus(); return { ok: false, msg: 'Não dá para saber se o orçamento foi salvo. Confira no Bling antes de tentar de novo.', ajuda: 'orcamento-duvida' }; };
       if (p.incerta) return parar();
@@ -1133,8 +1133,8 @@ AE.ajuda([
   { id: 'cabo', titulo: 'Cabo: por metro ou por rolo?', alvo: '.t2-item', passos: ['Olhe o preço do produto antes de colocar a quantidade.', 'Se o preço é de 1 metro, 100 metros é quantidade 100.', 'Se o preço é do rolo inteiro, 1 rolo é quantidade 1.', 'O nome "C/100 MTS" não garante que o preço é do rolo. Na dúvida, pergunte ao responsável.'] },
   { id: 'preco', titulo: 'O preço está errado ou zerado', alvo: '.t2-item', passos: ['O preço vem do cadastro do Bling e não muda nesta tela.', 'Chame o responsável para corrigir o cadastro.', 'Depois, tire o produto da lista e coloque de novo.', 'Não use o desconto para acertar preço errado.'] },
   { id: 'estoque', titulo: 'Apareceu "sem estoque"', alvo: '.t2-item', passos: ['O estoque do Bling pode estar desatualizado. Veja se o produto está na prateleira.', 'Está na mão? Pode vender. Avise o responsável para acertar o estoque.', 'Não está? Fale com o responsável antes de prometer prazo ao cliente.'] },
-  { id: 'desconto', titulo: 'Como dar desconto', alvo: '#t2-desc', passos: ['Coloque todos os produtos primeiro.', 'Para arredondar, use "Fechar por" e digite o valor final, por exemplo 100.', 'Para porcentagem, clique em "%". Para tirar um valor, clique em "R$".', 'Passou do máximo? Chame o Alisson para liberar com a senha.', 'Para tirar o desconto, apague o número.'] },
-  { id: 'gerente', titulo: 'Passou do desconto máximo', alvo: '#t2-desc', passos: ['Diminua o desconto, ou chame o Alisson.', 'Ele clica em "Liberar com a senha do gerente" e digita a senha.', 'A liberação vale só para esta venda.', 'Mudou produto, quantidade ou desconto? Precisa liberar de novo.'] },
+  { id: 'desconto', titulo: 'Como dar desconto', alvo: '#t2-desc', passos: ['Coloque todos os produtos primeiro.', 'Para arredondar, use "Fechar por" e digite o valor final, por exemplo 100.', 'Para porcentagem, clique em "%". Para tirar um valor, clique em "R$".', 'Passou do máximo? Chame o gerente para liberar com a senha.', 'Para tirar o desconto, apague o número.'] },
+  { id: 'gerente', titulo: 'Passou do desconto máximo', alvo: '#t2-desc', passos: ['Diminua o desconto, ou chame o gerente.', 'Ele clica em "Liberar com a senha do gerente" e digita a senha.', 'A liberação vale só para esta venda.', 'Mudou produto, quantidade ou desconto? Precisa liberar de novo.'] },
 ]);
 
 AE.secao = 'pagamento';
@@ -1383,12 +1383,14 @@ AE.secao = '';
 // As telas usam dados de exemplo (AE.falso); nenhuma função do Bling é chamada.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.1', el = AE.el;
+  const VERSAO = '4.0.0-beta.2', el = AE.el;
   AE.falso.clientes.forEach((c) => { c.telefone = ''; });
   AE.falso.produtos.forEach((p) => { p.gtin = p.codigo; });
   let n = 0;
   const fingir = (lista) => (v) => new Promise((ok) => setTimeout(() => { lista.push(JSON.parse(JSON.stringify(v))); ok({ numero: 'TESTE-' + (++n) }); }, 150));
   AE.ponte({ salvarPedido: fingir(AE.falso.pedidos), salvarProposta: fingir(AE.falso.propostas) });
+  AE.telas.pagamento.rotulo = () => 'Terminar o teste';
+  AE.telas.proposta.rotulo = ((r) => (v) => { const t = typeof r === 'function' ? r(v) : r; return t + (/salvar/i.test(t) ? ' (teste)' : ''); })(AE.telas.proposta.rotulo);
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
@@ -1600,17 +1602,24 @@ AE.secao = '';
 
 #ae-beta-barra{position:fixed;top:10px;right:64px;z-index:99970;display:flex;gap:6px}
 #ae-beta-barra[hidden]{display:none}
+#ae-beta-barra #ae-beta-botao{padding:5px 10px;border:2px solid #1E1E1E;background:#FFD84A;color:#1E1E1E;font-size:13px}
+#ae-beta-menu{position:absolute;top:44px;right:0;width:290px;padding:14px;border-radius:9px;background:#fff;box-shadow:0 8px 28px rgba(0,0,0,.3)}
+#ae-beta-menu[hidden]{display:none}
+#ae-beta-menu p{margin:0 0 10px;color:#1E1E1E;font:600 14px/20px Inter,system-ui,sans-serif}
+#ae-beta-menu button+button{margin-top:8px}
+#ae-beta-barra button:focus-visible,#ae-beta-faixa button:focus-visible{outline:3px solid #1E1E1E;outline-offset:2px}
 #ae-beta-barra button,#ae-beta-faixa button{width:auto;height:auto;margin:0;padding:8px 14px;border:0;border-radius:7px;background:#1A5FB4;color:#fff;font:700 14px/20px Inter,system-ui,sans-serif;text-transform:none;letter-spacing:normal;cursor:pointer}
+#ae-beta-barra #ae-beta-menu button{display:block;width:100%}
 #ae-beta-faixa{position:fixed;left:0;right:0;top:0;z-index:99981;display:flex;gap:14px;align-items:center;justify-content:center;height:44px;padding:0 14px;background:#FFD84A;color:#1E1E1E;font:600 14px/18px Inter,system-ui,sans-serif}
 #ae-beta-faixa button{padding:5px 12px;background:#1E1E1E}
 .ae-app{inset:44px 0 0 0;border-radius:0}
 body:has(.ae-app) #ae-pdv-barra{display:none!important}
 `; document.head.append(css);
   const barra = el('div', { id: 'ae-beta-barra' }), faixa = el('div', { id: 'ae-beta-faixa', role: 'note' },
-    el('span', {}, 'BETA ' + VERSAO + ': dados de exemplo. Nada é gravado no Bling e nada chega ao caixa.'), el('button', { type: 'button', onclick: fechar }, 'Fechar o beta'));
+    el('span', {}, 'TESTE: venda feita aqui não vale. Nada vai para o Bling nem para o caixa. (beta ' + VERSAO.split('beta.')[1] + ')'), el('button', { type: 'button', onclick: fechar }, 'Fechar o teste'));
   function abrir() {
     if (document.querySelector('.ae-app')) return;
-    barra.hidden = true; AE.ajudaDesligada = false;
+    mostrarMenu(false); barra.hidden = true; AE.ajudaDesligada = false;
     document.body.append(faixa); AE.iniciar(document.body, { telaNormal: fechar });
   }
   function fechar() {
@@ -1618,7 +1627,14 @@ body:has(.ae-app) #ae-pdv-barra{display:none!important}
     document.querySelectorAll('.ae-app, .ae-foco').forEach((x) => x.remove());
     faixa.remove(); barra.hidden = false; AE.ajudaDesligada = true;
   }
-  if (/pdv\.php/.test(location.pathname)) barra.append(el('button', { type: 'button', id: 'ae-beta-abrir', onclick: abrir }, 'Testar tela nova (beta)'));
-  barra.append(el('button', { type: 'button', id: 'ae-beta-raio-x', title: 'Baixa um arquivo com os nomes dos campos da tela, sem valores nem dados de clientes', onclick: AE.raioX }, 'Baixar raio-X'));
+  // um botão só, discreto; as opções ficam dentro, para ninguém abrir o teste achando que é venda
+  const menu = el('div', { id: 'ae-beta-menu', hidden: true }, el('p', {}, 'Isto é só teste. Para vender, use a tela normal do Bling.'));
+  const abre = el('button', { type: 'button', id: 'ae-beta-botao', 'aria-expanded': 'false', 'aria-controls': 'ae-beta-menu', onclick: () => mostrarMenu(menu.hidden) }, 'BETA');
+  function mostrarMenu(sim) { menu.hidden = !sim; abre.setAttribute('aria-expanded', String(sim)); }
+  document.addEventListener('click', (e) => { if (!barra.contains(e.target)) mostrarMenu(false); });
+  barra.addEventListener('keydown', (e) => { if (e.key === 'Escape') { mostrarMenu(false); abre.focus(); } });
+  barra.append(abre, menu);
+  if (/pdv\.php/.test(location.pathname)) menu.append(el('button', { type: 'button', id: 'ae-beta-abrir', onclick: abrir }, 'Testar a tela nova (não vale venda)'));
+  menu.append(el('button', { type: 'button', id: 'ae-beta-raio-x', title: 'Baixa um arquivo com os nomes dos campos da tela, sem valores nem dados de clientes', onclick: AE.raioX }, 'Baixar raio-X (para o suporte)'));
   document.body.append(barra);
 })();

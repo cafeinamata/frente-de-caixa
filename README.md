@@ -1,18 +1,18 @@
-# Frente de Caixa América: beta 4.0.0-beta.1
+# Frente de Caixa América: beta 4.0.0-beta.2
 
 Telas novas do balcão para **experimentar**, com vendedores, clientes e produtos de exemplo.
 
-- **Não grava nada no Bling, não chega ao caixa e não emite nota.** Os pedidos de teste saem com número "TESTE-1", "TESTE-2"…
+- **Não grava nada no Bling, não chega ao caixa e não emite nota.** No fim aparece "TESTE: esta venda não vale".
 - Funciona **ao lado** do script 3.0.3, que continua ligado e igual. As vendas de verdade seguem por ele.
 
-## Instalar (uma vez em cada computador)
-1. No Chrome que já tem o Tampermonkey, abra [este link de instalação](https://github.com/cafeinamata/frente-de-caixa/raw/claude/project-thread-5p0wyt/frente-de-caixa-beta.user.js).
-2. O Tampermonkey abre uma página de instalação. Confira o nome **BETA Frente de Caixa América (só teste, não grava)** e clique em **Instalar**.
-   - Se não abrir: ícone do Tampermonkey > **Criar um novo script**, apague tudo, cole o conteúdo do arquivo e salve com Ctrl+S.
-3. Abra ou recarregue o Frente de Caixa do Bling. No alto, à direita, aparecem dois botões azuis.
+## Instalar ou atualizar (em cada computador)
+1. No Chrome da loja, que já tem o Tampermonkey, abra [este link de instalação](https://github.com/cafeinamata/frente-de-caixa/raw/claude/project-thread-5p0wyt/frente-de-caixa-beta.user.js).
+2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.2, e clique em **Instalar** (ou **Atualizar**, se já tiver o beta 1).
+   - Se a página não abrir: abra `frente-de-caixa-beta.user.js` aqui no GitHub e clique em **Copy raw file**. No ícone do Tampermonkey > **Painel**, clique no **+** ou, se já existir, no nome do **BETA** (não abra o 3.0.3). Apague tudo, cole e salve com Ctrl+S.
+3. Abra ou recarregue o Frente de Caixa do Bling. No alto, à direita, aparece um botão amarelo **BETA**, com as duas opções dentro.
 
 ## Usar
-- **Testar tela nova (beta)**: abre as telas novas. A faixa amarela avisa que é teste. **Fechar o beta** volta ao Bling.
+- **Testar a tela nova (não vale venda)**: abre as telas novas. A faixa amarela avisa que é teste. **Fechar o teste** volta ao Bling.
 - Vendedor: digite "vend". Produtos: digite "disjuntor", "fita", "cabo" ou "refletor". Cliente: "exemplo".
 - Para o desconto acima de 10%, cadastre uma senha **inventada só para o teste**. A senha verdadeira será cadastrada na versão final.
 - **Baixar raio-X**: baixa um arquivo com os nomes dos campos da tela, sem valores nem dados de clientes. É o que falta para ligar as telas no Bling de verdade. Abra uma venda antes de clicar e mande o arquivo na conversa. Faça o mesmo na tela de propostas comerciais.
@@ -23,4 +23,9 @@ Telas novas do balcão para **experimentar**, com vendedores, clientes e produto
 ## O que ainda não funciona
 - Buscar vendedor, cliente e produto de verdade, e gravar pedido ou proposta.
 - A conferência da forma de pagamento no caixa não está neste beta: ela mexe no botão "Finalizar venda" de verdade e será testada à parte.
-- O beta só foi testado em simulação, ainda não na página real do Bling.
+- O beta 1 já abriu na página real do Bling e fez uma venda de exemplo. Orçamento, senha do gerente, pagamento dividido e leitor de código só foram testados em simulação.
+
+## O que mudou no beta 2
+- A venda e o orçamento de exemplo terminam com "TESTE: não vale". Impressão e texto do WhatsApp também saem marcados como teste.
+- Os dois botões azuis viraram um botão só.
+- Saíram do arquivo o CNPJ, o endereço da loja e o nome do gerente.
