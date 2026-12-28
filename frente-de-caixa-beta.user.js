@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.4
+// @version      4.0.0-beta.5
 // @description  Telas novas do balcão com dados de exemplo, para experimentar. Não grava no Bling, não chega ao caixa e não emite nota. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -1496,7 +1496,7 @@ AE.secao = '';
 // As telas usam dados de exemplo (AE.falso); nenhuma função do Bling é chamada.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.4', el = AE.el;
+  const VERSAO = '4.0.0-beta.5', el = AE.el;
   AE.falso.clientes.forEach((c) => { c.telefone = ''; });
   AE.falso.produtos.forEach((p) => { p.gtin = p.codigo; });
   let n = 0;
@@ -1851,6 +1851,21 @@ AE.secao = '';
 @container am (max-width:900px){.am .ae-resumo strong{font-size:25px;padding:0 14px 0 28px}.am .ae-resumo strong::before{margin-right:8px;font-size:14px}.ae-app.am .ae-pe button{padding:0 9px}.am .ae-pe{gap:5px}}
 @media(max-width:800px){.am-topo{order:-3;flex:none;height:60px}.am-fio{order:-2;flex:none;align-self:stretch}.am .ae-resumo strong{align-self:stretch;justify-content:flex-end;margin:0;padding:10px 16px;clip-path:none}.am .ae-pe{padding:10px 14px}.am~#ae-ajuda{bottom:0}.am .ae-passos{order:-1}.am-lampada{height:200px;min-height:0}.am .ae-vazio,.am .t2-vazio,.am-festa{min-height:290px;padding-bottom:20px}.am .ae-corpo>:not(.ae-duas){padding:16px}}
 @media(prefers-reduced-motion:reduce){.ae-app.am *,.ae-app.am *::before,.ae-app.am *::after{animation:none!important;transition:none!important}}
+
+@media(min-width:801px) and (max-height:760px){
+.ae-app.am{grid-template-rows:52px 50px minmax(0,1fr) auto 66px}
+.am .am-emb{width:38px;height:38px}.am .am-festa .am-emb{width:110px;height:110px;margin-bottom:14px}.am-bulbo{height:32px}
+.am .ae-esq{margin-top:50px;padding:2px 20px 8px}.am .ae-corpo>:not(.ae-duas){padding-top:58px}
+.am .ae-passos li{padding-top:6px;padding-bottom:6px}
+.ae-app.am section{margin-bottom:12px}.ae-app.am h2{margin-bottom:7px;font-size:18px}
+.ae-app.am .ae-pe button{min-height:42px}.am .ae-resumo strong{font-size:31px}
+.ae-app.am .ae-opcoes{gap:7px}.ae-app.am .ae-opcoes button{min-height:56px;padding-top:5px;padding-bottom:5px}
+.am .ae-opcoes button small{font-size:13px;line-height:1.2}
+.am .t3-pagar>*+*{margin-top:8px}.am .ae-valor{gap:3px}.am .ae-valor strong{padding:3px 12px;font-size:18px}
+.ae-app.am .t2-busca input{height:42px}.am .t2-rot{margin-bottom:3px}.am .t2-recado{margin:5px 0}.am .t2-lado{padding-top:8px}
+.am .t2-modos{margin-bottom:5px}.am .t2-modos~div{margin-top:5px}.am .t2-lin{padding:2px 0}.am .t2-g{margin-top:3px;padding-top:5px;font-size:20px}
+.am .ae-vazio,.am .t2-vazio,.am .am-festa{min-height:270px}.am-lampada{min-height:170px}
+}
 
 #ae-beta-barra{position:fixed;top:10px;right:64px;z-index:99970;display:flex;gap:6px}
 #ae-beta-barra[hidden]{display:none}
