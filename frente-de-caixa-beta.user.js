@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.21
+// @version      4.0.0-beta.22
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -212,6 +212,7 @@
     buscarVendedores: (t) => espera(acha(AE.falso.vendedores, t, ['nome']), 'buscarVendedores'),
     buscarClientes: (t) => espera(acha(AE.falso.clientes, t, ['nome', 'documento', 'telefone']), 'buscarClientes'),
     buscarProdutos: (t) => espera(acha(AE.falso.produtos, t, ['nome', 'codigo']), 'buscarProdutos'),
+    cadastrarCliente: (c) => { const n = { id: 900 + AE.falso.clientes.length, nome: c.nome, documento: c.cpf, telefone: c.celular }; return espera({ cliente: n }, 'cadastrarCliente').then((r) => { AE.falso.clientes.push(n); return r; }); },
     formasPagamento: () => espera(AE.falso.formas, 'formasPagamento'),
     lancarInicio: () => espera(undefined, 'lancarInicio'),
     lancarItens: () => espera(undefined, 'lancarItens'),
@@ -247,7 +248,7 @@
   }
 
   // Campo que procura enquanto digita. Só vale o que for escolhido na lista.
-  function campoBusca({ id, rotulo, exemplo, vazio, buscar, detalhe, aoEscolher }) {
+  function campoBusca({ id, rotulo, exemplo, vazio, buscar, detalhe, aoEscolher, aoBuscar, aoEnter }) {
     let itens = [], ativo = -1, pedido = 0, timer = null, vivo = true;
     const lista = el('ul', { id: id + '-lista', class: 't1-lista', role: 'listbox', 'aria-label': rotulo, hidden: true });
     const dica = el('p', { class: 'ae-dica t1-dica', role: 'status' });
@@ -277,6 +278,7 @@
         itens = r.filter(temId);
         avisar(itens.length ? '' : vazio);
         desenhar();
+        if (aoBuscar) aoBuscar(termo, itens.length);
       } catch (e) {
         if (vivo && meu === pedido) avisar((e && e.message) || NAO_RESPONDEU, true);
       }
@@ -308,10 +310,56 @@
         e.preventDefault();
         if (ativo >= 0) escolher(ativo);
         else if (itens.length) avisar('Escolha um nome da lista com as setas ou o mouse.');
-        else agendar(0);
+        else if (!(aoEnter && aoEnter(inp.value.trim()))) agendar(0);
       } else if (e.key === 'Escape' && itens.length) { e.preventDefault(); cancelar(); }
     }
-    return { no: el('div', {}, inp, lista, dica), entrada: inp, focar: () => inp.focus(), desligar: () => { vivo = false; cancelar(); } };
+    return { no: el('div', {}, inp, lista, dica), entrada: inp, focar: () => inp.focus(), fechar: () => { cancelar(); avisar(''); }, desligar: () => { vivo = false; cancelar(); } };
+  }
+
+  // ---------- cadastro rápido: nome, celular e CPF ----------
+  const so = (t) => String(t || '').replace(/\D/g, '');
+  const mascaraCpf = (t) => so(t).slice(0, 11).replace(/^(\d{3})(\d)/, '$1.$2').replace(/^(\d{3}\.\d{3})(\d)/, '$1.$2').replace(/(\.\d{3})(\d{1,2})$/, '$1-$2');
+  const mascaraCel = (t) => { const d = so(t).slice(0, 11); return d.length < 3 ? d : '(' + d.slice(0, 2) + ') ' + (d.length < 7 ? d.slice(2) : d.slice(2, d.length === 11 ? 7 : 6) + '-' + d.slice(d.length === 11 ? 7 : 6)); };
+  const cpfCerto = (t) => { const d = so(t); if (!/^\d{11}$/.test(d) || /^(\d)\1+$/.test(d)) return false; const dv = (n) => { let s = 0; for (let i = 0; i < n; i++) s += d[i] * (n + 1 - i); return (s * 10) % 11 % 10; }; return dv(9) === +d[9] && dv(10) === +d[10]; };
+  const celCerto = (t) => /^[1-9]{2}(9\d{8}|[2-5]\d{7})$/.test(so(t));
+  function cadastroRapido({ bling, usar }) {
+    let salvando = false, meu = '';                     // meu: último nome que a busca pôs; se a pessoa mudou, não troca
+    const campo = (id, rotulo, extra) => { const i = el('input', { id, type: 'text', autocomplete: 'one-time-code', spellcheck: false, onkeydown: tecla, ...extra }); return { i, no: el('label', {}, rotulo, i) }; };
+    const nome = campo('t1-novo-nome', 'Nome', { maxLength: 120 });
+    const cel = campo('t1-novo-celular', 'Celular', { inputMode: 'numeric', placeholder: '(00) 00000-0000', oninput: () => mascarar(cel.i, mascaraCel) });
+    const cpf = campo('t1-novo-cpf', 'CPF', { inputMode: 'numeric', placeholder: '000.000.000-00', oninput: () => mascarar(cpf.i, mascaraCpf) });
+    const dica = el('p', { class: 'ae-dica t1-dica', role: 'status' }), ja = el('div', { hidden: true });
+    const bt = el('button', { type: 'button', id: 't1-novo-salvar', onclick: () => salvar() }, 'Cadastrar e usar na venda');
+    const no = el('div', { class: 't1-novo', hidden: true, role: 'group', 'aria-label': 'Cadastrar cliente novo' }, el('h3', {}, 'Cadastrar cliente novo'), nome.no, cel.no, cpf.no, dica, ja, bt);
+    function mascarar(i, f) { if (i.selectionStart === i.value.length) i.value = f(i.value); }
+    function tecla(e) { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); const l = [nome.i, cel.i, cpf.i], n = l.indexOf(e.target); if (n < 2) l[n + 1].focus(); else salvar(); }
+    function dizer(t, erro) { dica.textContent = t; dica.classList.toggle('t1-falhou', !!erro); }
+    function abrir(termo) {
+      if (salvando) return;
+      const d = so(termo), numero = /^[\d\s().\-/]+$/.test(termo);
+      if (numero) { if (nome.i.value === meu) nome.i.value = meu = ''; if (cpfCerto(d)) cpf.i.value = mascaraCpf(d); else if (celCerto(d)) cel.i.value = mascaraCel(d); } else if (!nome.i.value || nome.i.value === meu) nome.i.value = meu = termo;
+      if (no.hidden) { dizer(''); ja.hidden = true; } no.hidden = false;
+    }
+    async function salvar(mesmoAssim) {
+      if (salvando) return;
+      const c = { nome: nome.i.value.trim().replace(/\s+/g, ' '), celular: cel.i.value.trim(), cpf: cpf.i.value.trim() };
+      const ruim = (t, i) => { dizer(t, true); i.focus(); };
+      ja.hidden = true;
+      if (c.nome.length < 2) { ruim('Escreva o nome do cliente.', nome.i); return; }
+      if (c.celular && !celCerto(c.celular)) { ruim('O celular não está completo. Escreva com o DDD.', cel.i); return; }
+      if (c.cpf && !cpfCerto(c.cpf)) { ruim('Este CPF não está certo. Confira os números ou deixe vazio.', cpf.i); return; }
+      c.celular = c.celular && mascaraCel(c.celular); c.cpf = c.cpf && mascaraCpf(c.cpf);
+      salvando = true; bt.disabled = true; dizer('Cadastrando no Bling…');
+      try {
+        const x = await bling.cadastrarCliente(c, !!mesmoAssim);
+        if (x.existe) {
+          dizer(x.porCpf ? 'Este CPF já está cadastrado.' : 'Já existe um cliente com este nome.', true);
+          ja.replaceChildren(...[el('button', { type: 'button', onclick: () => usar(x.existe) }, 'Usar ' + x.existe.nome), !x.porCpf && el('button', { type: 'button', onclick: () => salvar(true) }, 'É outra pessoa, cadastrar')].filter(Boolean));
+          ja.hidden = false;
+        } else if (no.isConnected) usar(x.cliente);
+      } catch (e) { dizer((e && e.message) || NAO_RESPONDEU, true); } finally { salvando = false; bt.disabled = false; }
+    }
+    return { no, abrir, aberto: () => !no.hidden, focar: () => (!nome.i.value ? nome : !cel.i.value ? cel : cpf).i.focus(), limpar: () => { [nome, cel, cpf].forEach((x) => { x.i.value = ''; }); meu = ''; no.hidden = true; }, esconder: () => { if (!salvando) no.hidden = true; } };
   }
 
   let desligar = null;
@@ -337,9 +385,16 @@
     });
     const buscaCli = campoBusca({
       id: 't1-busca-cliente', rotulo: 'Buscar cliente', exemplo: 'Nome, ou CPF/CNPJ completo',
-      vazio: 'Não achei esse cliente. Confira o que digitou ou marque Consumidor.', buscar: (t) => bling.buscarClientes(t), detalhe: detalheCli,
-      aoEscolher(c) { venda.cliente = { tipo: 'cadastrado', id: c.id, nome: c.nome, documento: c.documento || '', telefone: c.telefone || '' }; mudou(); focarContinuar(); },
+      vazio: 'Não achei esse cliente. Complete o cadastro abaixo ou marque Consumidor.', buscar: (t) => bling.buscarClientes(t), detalhe: detalheCli,
+      // não achou: o cadastro abre sozinho com o nome digitado. Achou outros: um botão abre
+      aoBuscar(termo, n) { bNovo.hidden = !n; if (n) novo.esconder(); else novo.abrir(termo); },
+      aoEnter() { if (!novo.aberto()) return false; novo.focar(); return true; },
+      aoEscolher: escolherCliente,
     });
+    const novo = cadastroRapido({ bling, usar: escolherCliente });
+    const bNovo = el('button', { type: 'button', id: 't1-novo', hidden: true, onclick: () => { const t = buscaCli.entrada.value.trim(); buscaCli.fechar(); bNovo.hidden = true; novo.abrir(t); novo.focar(); } }, 'Não é nenhum destes: cadastrar cliente novo');
+    const caixaCli = el('div', {}, buscaCli.no, bNovo, novo.no);
+    function escolherCliente(c) { novo.limpar(); bNovo.hidden = true; buscaCli.entrada.value = ''; venda.cliente = { tipo: 'cadastrado', id: c.id, nome: c.nome, documento: c.documento || '', telefone: c.telefone || '' }; mudou(); focarContinuar(); }
 
     function escolherVendedor(v) {
       venda.vendedor = { id: v.id, nome: v.nome };
@@ -359,7 +414,7 @@
       }
       if (cadastrado) areaCli.replaceChildren(marcado(c.nome, detalheCli(c), () => { venda.cliente = null; mudou(); buscaCli.focar(); }));
       else if (!identificando) areaCli.replaceChildren();
-      else if (!buscaCli.no.isConnected) areaCli.replaceChildren(buscaCli.no);
+      else if (!buscaCli.no.isConnected) areaCli.replaceChildren(caixaCli);
       const cons = !!c && c.tipo === 'consumidor';
       bCons.setAttribute('aria-pressed', String(cons));
       bIdent.setAttribute('aria-pressed', String(!cons && identificando));
@@ -1230,7 +1285,7 @@ AE.secao = 'inicio';
 AE.ajuda([
   { id: 'vendedor', titulo: 'Meu nome não aparece', alvo: '#t1-vendedor', passos: ['Digite só as 2 primeiras letras do nome, sem acento.', 'Espere a lista abrir e clique no seu nome.', 'Se aparecer "Nenhum vendedor com esse nome", chame o responsável. O cadastro de vendedor é feito no Bling.'] },
   { id: 'vendedor-errado', titulo: 'Marquei o vendedor errado', alvo: '#t1-vendedor', passos: ['Clique em Trocar, ao lado do nome.', 'Escolha o nome certo.'] },
-  { id: 'cliente', titulo: 'Não acho o cliente', alvo: '#t1-cliente', passos: ['Procure pelo CPF ou CNPJ, que é mais certeiro que o nome.', 'Pelo nome, tente só o primeiro nome ou só o sobrenome.', 'Se não achar, marque Consumidor para não parar a venda, ou chame o responsável para cadastrar.'] },
+  { id: 'cliente', titulo: 'Não acho o cliente', alvo: '#t1-cliente', passos: ['Procure pelo CPF ou CNPJ, que é mais certeiro que o nome.', 'Pelo nome, tente só o primeiro nome ou só o sobrenome.', 'Se não achar, o cadastro abre embaixo: escreva nome, celular e CPF. Ou marque Consumidor para não parar a venda, ou chame o responsável para cadastrar.'] },
   { id: 'consumidor', titulo: 'Quando marcar Consumidor', alvo: '#t1-cliente', passos: ['Marque Consumidor quando o cliente não quer se identificar.', 'Se ele quer CPF ou CNPJ na nota, clique em Identificar cliente.'] },
   { id: 'tipo', titulo: 'Venda ou só orçamento?', alvo: '#t1-tipo', passos: ['Marque Venda se o cliente vai levar e pagar agora.', 'Marque Só orçamento se ele quer apenas saber o preço. Nada é cobrado.', 'Marcou errado? Volte ao Início e troque. Os produtos continuam na tela.'] },
   { id: 'sem-resposta', titulo: 'Apareceu "O Bling não respondeu"', alvo: '#t1-vendedor', passos: ['Aperte Enter no campo para procurar de novo.', 'Se continuar, veja se a internet está funcionando.', 'Se o Bling pediu login, entre de novo e recomece a venda.'] },
@@ -1779,7 +1834,7 @@ AE.secao = '';
 // ---------- ligação real com o Bling: buscas, proposta e pedido ----------
 // Usa os mesmos endereços que a tela do Frente de Caixa usa quando alguém digita. Não toca na venda aberta nem nos campos da página.
 // Grava a proposta comercial e o pedido em aberto. Não finaliza venda, não recebe e não emite nota: isso é do caixa.
-// As exceções são gerarNota (finaliza e emite a NFC-e, só depois do clique em "Gerar NFC-e") e gravarNcm (preenche o NCM vazio de um produto, só depois do clique).
+// As exceções são gerarNota (finaliza e emite a NFC-e, só depois do clique em "Gerar NFC-e") gravarNcm (preenche o NCM vazio de um produto, só depois do clique) e cadastrarCliente (cria o contato, só depois do clique).
 (function () {
   'use strict';
   const LIMITE = 10000, GUARDAR = 60000; // preço e estoque valem por 1 minuto
@@ -2006,6 +2061,30 @@ AE.secao = '';
     await chamar('PATCH', '/' + id, { tributacao: { ncm: ncm.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3') } }, PRODUTOS);
     if (ncmDe(await lerProduto(id)) !== ncm) throw new Error('O Bling não guardou o número. Preencha no cadastro do produto.');
   }
+  // Cadastro rápido do balcão: só nome, celular e CPF, com os mesmos campos que a tela Contatos do Bling manda. Só depois do clique em Cadastrar.
+  const CONTATOS = RAIZ + '/contatos', digitos = (t) => String(t || '').replace(/\D/g, '');
+  const igualar = (t) => texto(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').toLowerCase();
+  async function acharCliente(c) {
+    const formato = (x) => ({ id: x.id, nome: texto(x.value || x.label), documento: texto(x.cnpj), telefone: '' });
+    if (c.cpf) { const x = (await procurar('contatos', digitos(c.cpf))).find((y) => digitos(y.cnpj) === digitos(c.cpf)); if (x) return { existe: formato(x), porCpf: true }; }
+    const iguais = (await procurar('contatos', c.nome)).filter((y) => igualar(y.value || y.label) === igualar(c.nome) && !(c.cpf && digitos(y.cnpj))); // com outro CPF é outra pessoa
+    return iguais.length ? { existe: formato(iguais[0]), porCpf: false } : null;
+  }
+  async function cadastrarCliente(c, outraPessoa) {
+    const ja = await acharCliente(c); if (ja && (ja.porCpf || !outraPessoa)) return ja;
+    const tipos = (await chamar('GET', '/tipos', null, CONTATOS)).data || [], cliente = tipos.find((t) => t.tipoContato === 'Cliente');
+    let r;
+    try {
+      r = await chamar('POST', '', { id: '0', nome: c.nome, fantasia: '', codigo: '', tipo: 'F', cnpj: c.cpf, cpf_cnpj: c.cpf, celular: c.celular, fone: '', email: '', situacao: 'A', indIEDest: '9', ie: '', ieIsento: 'N', orgaoPublico: 'N',
+        clienteDesde: new Date().toLocaleDateString('pt-BR'), tiposDeContatos: cliente ? String(cliente.id) : '', idContatoPessoa: [''], camposCustomizados: [], imagens: null, linhasProduto: null, attachments: [], numero: '', obs: '' }, CONTATOS);
+    } catch (e) {
+      if (e.nada) throw new Error('O Bling não aceitou o cadastro. ' + e.message);
+      throw new Error('Não sei se o cadastro foi salvo. Clique de novo: se já existir, eu aviso.'); // a busca antes de gravar evita o repetido
+    }
+    const id = Number((r && r.data && r.data.id) || (r && r.id)) || Number(((await acharCliente(c)) || { existe: {} }).existe.id);
+    if (!id) throw new Error('O Bling não confirmou o cadastro. Procure o cliente pelo nome antes de tentar de novo.');
+    return { cliente: { id, nome: c.nome, documento: c.cpf, telefone: c.celular } };
+  }
   // "Imprimir no caixa": o recado vai por um produto inativo do Bling, que só serve para isso (formato no Vigia NFC-e, criarRecados).
   // O balcão só escreve observacoes e o caixa só escreve descricaoComplementar. Nota, venda e estoque não mudam.
   const RECADO = '', pausar = (ms) => new Promise((ok) => setTimeout(ok, ms)); // vazio = recurso desligado
@@ -2104,7 +2183,7 @@ AE.secao = '';
     // devolve logo os nomes; preço e estoque chegam em completar(), um produto por vez (o Bling não responde vários juntos)
     buscarProdutos: async (t) => (await procurar('produtos', t, { apenasVenda: 'S' })).map(produto),
     buscarMais,
-    salvarProposta, imprimirProposta, imprimirNoCaixa, temRecado: () => !!RECADO,
+    cadastrarCliente, salvarProposta, imprimirProposta, imprimirNoCaixa, temRecado: () => !!RECADO,
     listarPropostas: async (pagina) => ((await chamar('GET', '/list?pagina=' + pagina + '&limite=100')).data || []).map((x) => ({ ...x, nome: texto(x.nome) })),
     lerProposta: async (id) => {
       const d = (await chamar('GET', '/' + encodeURIComponent(id))).data;
@@ -2461,7 +2540,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.21', el = AE.el;
+  const VERSAO = '4.0.0-beta.22', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
@@ -2590,6 +2669,15 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 .ae-app .t1-lista small,.ae-app .t1-marcado small{display:block;color:var(--ae-suave);font-size:14px}
 .ae-app .t1-dica{margin:8px 0 0;min-height:21px;font-size:15px}
 .ae-app .t1-dica.t1-falhou{color:#A50D26;font-weight:700}
+.ae-app #t1-novo{margin-top:8px}
+.ae-app .t1-novo{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;margin-top:10px;padding:14px;border:1px solid var(--ae-linha);border-left:8px solid var(--am-luz,#FFD56B);border-radius:6px;background:#fff}
+.ae-app .t1-novo[hidden],.ae-app .t1-novo [hidden],.ae-app #t1-novo[hidden]{display:none}
+.ae-app .t1-novo h3,.ae-app .t1-novo label:first-of-type,.ae-app .t1-novo p,.ae-app .t1-novo div,.ae-app #t1-novo-salvar{grid-column:1/-1;margin:0}
+.ae-app .t1-novo h3{font-size:17px}
+.ae-app .t1-novo label{display:grid;gap:4px;margin:0;font-weight:600}
+.ae-app .t1-novo input{width:100%;margin:0}
+.ae-app .t1-novo div{display:flex;flex-wrap:wrap;gap:8px}
+.ae-app .t1-novo p:empty{display:none}
 .ae-app .t1-marcado{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 14px;border:2px solid var(--ae-verde);border-radius:9px;background:#F1F8F3}
 .ae-app .t1-marcado b{display:block;font-size:17px;overflow-wrap:anywhere}
 .ae-app .t1-marcado button{flex:none}
