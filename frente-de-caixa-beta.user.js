@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.19
+// @version      4.0.0-beta.20
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -1145,6 +1145,7 @@
   // ---------- desenho ----------
   // no computador do caixa a impressora é a térmica: a folha A4 da proposta não sai ali
   const noCaixa = () => { try { return localStorage.getItem('ae-vigia-ligado') === '1' || localStorage.getItem('ae-pdv-perfil') === 'caixa'; } catch (e) { return false; } };
+  AE.noCaixa = noCaixa;
   let onde = null, redesenhar = () => {}, volta = 0; // volta: depois de imprimir, a tela vai sozinha para o próximo cliente
 
   function resumo(v, app) {
@@ -2073,8 +2074,337 @@ AE.secao = '';
     buscarProdutos: async (t) => (await procurar('produtos', t, { apenasVenda: 'S' })).map(produto),
     buscarMais,
     salvarProposta, imprimirProposta,
+    listarPropostas: async (pagina) => ((await chamar('GET', '/list?pagina=' + pagina + '&limite=100')).data || []).map((x) => ({ ...x, nome: texto(x.nome) })),
+    lerProposta: async (id) => {
+      const d = (await chamar('GET', '/' + encodeURIComponent(id))).data;
+      return { data: texto(d.data), cliente: texto(d.contato && d.contato.nome), vendedor: texto(d.nomeVendedor), validade: texto(d.validade), total: texto(d.total), desconto: texto(d.desconto), observacoes: texto(d.observacoes),
+        itens: (d.itens || []).map((i) => ({ nome: texto(i.produto && i.produto.descricao), codigo: texto(i.codigo), unidade: texto(i.unidade), qtd: texto(i.quantidade), valor: texto(i.valor), total: texto(i.total) })) };
+    },
     formasPagamento: async () => Object.values(window.formasPagamento || {}).filter((f) => f && String(f.situacao) === '1' && String(f.oculta) !== '1').map((f) => ({ id: String(f.id), nome: texto(f.descricao) })),
   });
+})();
+
+// ---------- histórico: vendas com nota e propostas, por cima da tela nova ----------
+// Veio do Vendas do dia 0.1.0. Só lê o Bling: não emite, não cancela e não altera nada.
+// Tudo mora num shadow DOM: o estilo do Bling não entra e o nosso não sai.
+(function () {
+  'use strict';
+  const el = AE.el, CUPOM = /\/doc\.view\.danfe\.nfce\.php$/, LISTA = /\/nfces\.php$/;
+
+  // O DANFE do Bling chama print() sozinho; aqui só imprime quem clicar.
+  function prepararCupom(w) {
+    if (w.aeImprimir) return;
+    w.aeImprimir = w.print.bind(w);
+    w.print = () => {};
+  }
+  // Repete o pedido que a própria página de NFC-e faz ao abrir, trocando só a data. Mesmo caminho do Vigia NFC-e.
+  function prepararLista(w) {
+    if (w.aeVendas) return;
+    let modelo = null;
+    const AX = w.XMLHttpRequest.prototype, abrirX = AX.open, enviarX = AX.send, cabX = AX.setRequestHeader;
+    AX.open = function (m, u) { this.aeD = { m, u: String(u), cab: [] }; return abrirX.apply(this, arguments); };
+    AX.setRequestHeader = function (k, v) { if (this.aeD) this.aeD.cab.push([k, v]); return cabX.apply(this, arguments); };
+    AX.send = function (b) {
+      try {
+        if (!modelo && this.aeD && /\/nfces\.server\.php/.test(this.aeD.u) && b) {
+          const c = typeof b === 'string' || b instanceof w.URLSearchParams ? [...new URLSearchParams(b)] : b instanceof w.FormData ? [...b] : [];
+          if (c.some(([k, v]) => k === 'xajax' && v === 'listarNFCes')) modelo = { ...this.aeD, campos: c, form: b instanceof w.FormData };
+        }
+      } catch (e) { /* nunca atrapalha o Bling */ }
+      return enviarX.apply(this, arguments);
+    };
+    const DATA = /^\d{2}\/\d{2}\/\d{4}$/;
+    w.aeVendas = {
+      pronto: () => !!modelo,
+      pedir: (dia) => new Promise((ok, erro) => {
+        const c = modelo.form ? new w.FormData() : new URLSearchParams();
+        modelo.campos.forEach(([k, v]) => c.append(k, k === 'xajaxr' ? String(Date.now()) : DATA.test(v) ? dia : v));
+        const x = new w.XMLHttpRequest();
+        abrirX.call(x, modelo.m, modelo.u);
+        modelo.cab.forEach(([k, v]) => cabX.call(x, k, v));
+        x.timeout = 15000;
+        x.onload = () => {
+          let j = null; try { j = JSON.parse(x.responseText); } catch (e) { /* veio outra coisa */ }
+          if (x.status !== 200 || !j || !('data' in j)) { erro(new Error('login')); return; }
+          const d = j.data; // sem nota no dia o Bling pode mandar vazio, lista ou objeto
+          ok({ notas: Array.isArray(d) ? d : d && typeof d === 'object' ? Object.values(d) : [], total: Number(j.paginacao && j.paginacao.totalRegistros) || 0 });
+        };
+        x.onerror = x.ontimeout = () => erro(new Error('rede'));
+        enviarX.call(x, modelo.form ? c : c.toString());
+      }),
+      situacoes: () => Object.fromEntries([...w.document.querySelectorAll('#situacaoPesq option')].map((o) => [o.value, o.textContent.trim()])),
+    };
+  }
+
+  const CSS = `:host{all:initial;font:500 15px/1.4 Inter,system-ui,sans-serif;color:#232527}
+*{box-sizing:border-box}[hidden]{display:none!important}
+button{min-height:40px;padding:0 16px;border:1px solid #8A9095;border-radius:6px;background:#fff;color:#232527;font:600 15px/1 "AE Poppins",Inter,sans-serif;cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){background:#F1F2F3}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #1A73E8;outline-offset:1px}
+.forte{border-color:#D8131A;background:#D8131A;color:#fff}.forte:hover:not(:disabled){background:#B70F15}
+.abas{position:fixed;top:0;right:190px;z-index:99985;display:flex;gap:6px}
+.aba{border-color:#6A6F74;border-top:0;border-radius:0 0 6px 6px;background:#3A3E42;box-shadow:inset 0 -4px 0 #D8131A;color:#fff}.aba:hover:not(:disabled){background:#4A4F54}
+.fundo{position:fixed;inset:0;z-index:99993;background:rgba(20,22,24,.6)}
+.painel{position:fixed;inset:24px max(24px,calc(50vw - 640px));z-index:99994;display:grid;grid-template:auto auto minmax(0,1fr)/minmax(0,1fr) 380px;border-radius:8px;overflow:hidden;background:#fff}
+header{grid-column:1/-1;display:flex;align-items:center;gap:20px;padding:0 16px 0 20px;background:#232527;color:#fff}
+h2,h3{margin:0;font:600 21px/1.2 "AE Poppins",Inter,sans-serif}h3{font-size:18px}
+header h2{flex:1}
+header .x{border-color:#6A6F74;background:none;color:#fff}header .x:hover{background:#3A3E42}
+.filtro{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 20px;border-bottom:1px solid #CDD0D3}
+.filtro [aria-pressed=true]{border-color:#232527;background:#232527;color:#fff}
+input{min-width:0;height:40px;padding:0 12px;border:1px solid #8A9095;border-radius:6px;background:#fff;color:#232527;font:500 16px Inter,system-ui,sans-serif}
+input[type=search]{flex:1 1 200px;max-width:340px}
+.conta{flex:1 1 120px;font-weight:600;color:#565B60}
+.esq{display:flex;flex-direction:column;min-height:0}
+.lista{flex:1;min-height:0;overflow:auto;outline:0}
+table{width:100%;border-collapse:collapse}
+th{position:sticky;top:0;padding:10px 12px;background:#fff;box-shadow:inset 0 -2px 0 #CDD0D3;font:600 15px/1.2 "AE Poppins",Inter,sans-serif;text-align:left}
+td{padding:6px 12px;border-bottom:1px solid #E6E8EA;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{padding-left:20px}th:last-child,td:last-child{padding-right:20px;text-align:right;white-space:nowrap}td:last-child{font-weight:700}
+tbody tr{cursor:pointer}tbody tr:hover{background:#F6F7F8}tbody tr.sim{background:#FFF3CF}
+.nota{min-height:32px;padding:0 10px}
+em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;background:#A50D13;color:#fff;font-style:normal;font-size:13px;font-weight:600}em.bom{background:#2E7D43}
+.abertos{margin:0;max-height:84px;overflow:auto;padding:10px 20px;border-top:1px solid #CDD0D3;background:#FFF6DC}
+.dir{display:flex;flex-direction:column;gap:10px;min-height:0;padding:14px 16px;border-left:1px solid #CDD0D3;background:#F1F2F3}
+.papel{position:relative;flex:1;min-height:0;overflow:auto;border:1px solid #CDD0D3;border-radius:4px;background:#fff}
+.papel iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
+.recado{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;height:100%;padding:24px;text-align:center;color:#565B60;font-size:16px}
+.papel .recado{position:absolute;inset:0;z-index:1;background:#fff}.recado p{margin:0;max-width:44ch}
+.folha{padding:14px}.folha p{margin:0 0 6px;overflow-wrap:anywhere}
+.item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:9px 0;border-top:1px solid #E6E8EA}.item small{grid-column:1/-1;color:#565B60;font-size:14px}
+.soma{display:flex;justify-content:space-between;padding-top:8px;border-top:2px solid #CDD0D3;font-size:18px;font-weight:700}
+.diz{margin:0;font-weight:600}.diz:empty{display:none}.diz[data-tipo=certo]{color:#1F6B34}.diz[data-tipo=erro],.diz[data-tipo=atencao]{color:#A50D13}
+.dir .forte{min-height:48px;font-size:17px}
+@media(max-width:1000px){.painel{inset:8px;grid-template-columns:minmax(0,1fr) 300px}header{gap:10px}}`;
+
+  const dois = (n) => String(n).padStart(2, '0');
+  const dataDe = (d) => ({ br: dois(d.getDate()) + '/' + dois(d.getMonth() + 1) + '/' + d.getFullYear(), iso: d.getFullYear() + '-' + dois(d.getMonth() + 1) + '-' + dois(d.getDate()) });
+  const diaDe = (atras) => { const d = new Date(); d.setDate(d.getDate() - atras); return dataDe(d); };
+  const isoDe = (br) => String(br || '').trim().split('/').reverse().join('-');
+  const reais = (v) => { const n = Number(v); return Number.isFinite(n) ? n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : String(v || ''); };
+  const nro = (s) => Number(String(s || '0').replace(/\./g, '').replace(',', '.'));
+  const simples = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const semZeros = (s) => String(s || '').trim().replace(/^0+/, '');
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  // códigos da tela do Bling (não são os da API); o filtro da própria tela tem a palavra final
+  const PADRAO = { 5: 'Rejeitada', 6: 'Autorizada', 7: 'Emitida DANFE', 10: 'Denegada' };
+  const NAO_ABRE = 'Não consegui abrir a lista do Bling. Confira se o Bling não pediu login de novo e clique em Tentar de novo.';
+  const DIAS_LISTA = 30, MAX_PAGINAS = 15; // propostas: o Bling manda 100 por página, da mais nova para a mais velha
+
+  let casa = null, raiz = null, painel = null, quadro = null, nomes = {}, linhas = [], total = 0, aviso = '', escolhida = null, vez = 0, tApagar = 0, tNota = 0, imprimindo = false, volta = null;
+  let modo = 'vendas', periodo = 'hoje'; // 'hoje' | 'ontem' | '30' (só propostas) | 'aaaa-mm-dd'
+  const ref = {};
+  const intervalo = () => {
+    if (periodo === '30') return { de: diaDe(DIAS_LISTA - 1).iso, ate: diaDe(0).iso, nome: 'nos últimos ' + DIAS_LISTA + ' dias' };
+    const d = periodo === 'hoje' ? diaDe(0) : periodo === 'ontem' ? diaDe(1) : dataDe(new Date(periodo + 'T12:00'));
+    return { de: d.iso, ate: d.iso, br: d.br, nome: periodo === 'hoje' ? 'hoje' : periodo === 'ontem' ? 'ontem' : 'em ' + d.br };
+  };
+
+  // prepara o quadro assim que a página dele começa a abrir, antes de o Bling pedir a lista ou mandar imprimir
+  function prepararCedo(f, caminho, preparar) {
+    const t = setInterval(() => {
+      if (!f.isConnected) { clearInterval(t); return; }
+      try { const w = f.contentWindow; if (caminho.test(w.location.pathname)) { preparar(w); clearInterval(t); } } catch (e) { clearInterval(t); }
+    }, 20);
+  }
+
+  // ---------- vendas: a lista de NFC-e, em um quadro escondido. O sandbox impede que ela troque a página do caixa ----------
+  async function lerVendas() {
+    const i = intervalo();
+    if (!quadro || !quadro.isConnected) {
+      quadro = el('iframe', { name: 'ae-hist-lista', title: 'Lista de notas', tabIndex: -1, 'aria-hidden': 'true' });
+      quadro.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
+      quadro.style.cssText = 'position:fixed;left:-3000px;top:0;width:1200px;height:800px;border:0;visibility:hidden';
+      quadro.onload = (e) => { e.target.dataset.abriu = '1'; }; quadro.src = 'nfces.php'; document.body.append(quadro); prepararCedo(quadro, LISTA, prepararLista);
+    }
+    const q = quadro, porta = () => { try { return q.contentWindow.aeVendas; } catch (e) { return null; } };
+    const perdido = () => { try { return !q.isConnected || (q.dataset.abriu === '1' && !LISTA.test(q.contentWindow.location.pathname)); } catch (e) { return true; } };
+    for (let n = 0; n < 150 && !perdido() && !(porta() && porta().pronto()); n++) await espera(200);
+    if (!porta() || !porta().pronto()) { largarQuadro(); throw new Error(NAO_ABRE); }
+    let r;
+    try { r = await porta().pedir(i.br); nomes = porta().situacoes(); } catch (e) {
+      largarQuadro();
+      throw new Error(e.message === 'rede' ? 'Sem resposta do Bling. Confira a internet e clique em Tentar de novo.' : NAO_ABRE);
+    }
+    const doDia = (n) => { const d = String(n.data || '').slice(0, 10); return !/^\d{4}-\d\d-\d\d$/.test(d) || d === i.de; };
+    const l = r.notas.filter((n) => n && Number(n.id) > 0 && doDia(n)).map((n) => ({ id: String(n.id), quando: String(n.data || '').slice(11, 16), numero: semZeros(n.numero), pedido: String(n.nroVenda || ''), cliente: String(n.contato || ''), valor: Number(n.valor), chave: String(n.chaveAcesso || ''), situacao: nomes[n.situacao] || PADRAO[n.situacao] || 'Situação ' + n.situacao }));
+    return { linhas: l, total: Math.max(r.total, l.length), aviso: '' };
+  }
+  function largarQuadro() { if (quadro) quadro.remove(); quadro = null; }
+  const imprimivel = (n) => /^(autorizada|emitida danfe)/i.test(n.situacao);
+
+  // ---------- propostas ----------
+  async function lerPropostas(minha) {
+    const i = intervalo(), l = [];
+    for (let p = 1; p <= MAX_PAGINAS; p++) {
+      const d = await AE.bling.listarPropostas(p); if (minha !== vez) return null;
+      d.forEach((x) => { const dia = isoDe(x.data); if (dia >= i.de && dia <= i.ate && !l.some((y) => y.id === String(x.id))) l.push({ id: String(x.id), quando: String(x.data).slice(0, 5), numero: semZeros(x.numeroProposta), cliente: String(x.nome || ''), valor: Number(x.totalOrcamento), virou: Boolean(x.existeVenda), situacao: String(x.situacao || '') }); });
+      if (!d.length || isoDe(d[d.length - 1].data) < i.de) return { linhas: l, total: l.length, aviso: '' };
+    }
+    return { linhas: l, total: l.length, aviso: 'Data antiga demais para esta lista. Procure em Vendas > Propostas comerciais, no Bling.' };
+  }
+
+  async function carregar() {
+    const minha = ++vez, i = intervalo();
+    escolher(null); linhas = []; total = 0; aviso = '';
+    ref.dias.forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.dia === periodo)); b.hidden = b.dataset.dia === '30' && modo === 'vendas'; });
+    ref.data.value = /^\d/.test(periodo) && periodo !== '30' ? periodo : ''; ref.data.max = diaDe(0).iso;
+    ref.busca.placeholder = modo === 'vendas' ? 'Cliente, nota, pedido ou valor' : 'Cliente, número ou valor';
+    ref.conta.textContent = ''; ref.abertos.hidden = true;
+    ref.corpo.replaceChildren(recado('Procurando ' + modo + ' ' + i.nome + '…'));
+    try {
+      const r = await (modo === 'vendas' ? lerVendas() : lerPropostas(minha));
+      if (minha !== vez) return;
+      linhas = r.linhas.sort((a, b) => Number(b.id) - Number(a.id)); total = r.total; aviso = r.aviso;
+      pintar();
+    } catch (e) {
+      if (minha !== vez) return;
+      ref.corpo.replaceChildren(recado((e && e.message) || 'O Bling não respondeu.', el('button', { type: 'button', class: 'forte', onclick: carregar }, 'Tentar de novo')));
+    }
+  }
+  const recado = (t, ...mais) => el('div', { class: 'recado', role: 'status' }, el('p', {}, t), ...mais);
+
+  function filtradas() {
+    const t = simples(ref.busca.value); if (!t) return linhas;
+    const chave = (t.match(/\d{44}/) || [])[0];       // leitor passado no QR Code do cupom
+    if (chave) return linhas.filter((n) => n.chave === chave);
+    if (/^\d+$/.test(t)) return linhas.filter((n) => n.numero.includes(semZeros(t)) || (n.pedido || '').includes(t) || String(Math.trunc(n.valor)) === t);
+    if (/^(r\$\s*)?[\d.]+,\d{2}$/.test(t)) { const v = nro(t.replace(/[^\d,]/g, '')); return linhas.filter((n) => Math.abs(n.valor - v) < 0.005); }
+    return linhas.filter((n) => simples(n.cliente).includes(t));
+  }
+  function pintar() {
+    const f = filtradas(), v = modo === 'vendas', um = v ? ' venda' : ' proposta';
+    ref.conta.textContent = linhas.length ? (f.length === linhas.length ? '' : f.length + ' de ') + linhas.length + um + (linhas.length === 1 ? '' : 's') + (total > linhas.length ? ' (há mais ' + (total - linhas.length) + ' na lista do Bling)' : '') : '';
+    pintarAbertos();
+    if (!f.length) { ref.corpo.replaceChildren(recado(aviso || (linhas.length ? 'Nada com "' + ref.busca.value.trim() + '" ' + intervalo().nome + '.' : (v ? 'Nenhuma venda com nota ' : 'Nenhuma proposta ') + intervalo().nome + '.'))); return; }
+    ref.corpo.replaceChildren(el('table', {},
+      el('thead', {}, el('tr', {}, (v ? ['Hora', 'Nota', 'Pedido', 'Cliente', 'Valor'] : ['Data', 'Proposta', 'Cliente', 'Valor']).map((t) => el('th', { scope: 'col' }, t)))),
+      el('tbody', {}, f.map((n) => el('tr', { 'data-id': n.id, onclick: () => escolher(n) },
+        el('td', {}, n.quando),
+        el('td', {}, el('button', { type: 'button', class: 'nota', 'aria-label': (v ? 'Ver a nota ' : 'Ver a proposta ') + n.numero }, n.numero)),
+        v && el('td', {}, n.pedido),
+        el('td', {}, n.cliente, v && !imprimivel(n) && el('em', {}, n.situacao), n.virou && el('em', { class: 'bom' }, 'virou venda')),
+        el('td', {}, reais(n.valor)))))));
+    marcar();
+  }
+  // pedidos que o balcão mandou e ainda não viraram nota. A lista da página do Bling pode estar velha: tira os que já têm nota
+  function pintarAbertos() {
+    let p = [];
+    // eslint-disable-next-line no-undef
+    try { p = ((typeof store !== 'undefined' ? store : window.store).state.pendingOrders || []).filter((o) => o && o.numeroPedido && !linhas.some((n) => n.pedido === String(o.numeroPedido))); } catch (e) { /* a lista só some */ }
+    ref.abertos.hidden = !p.length || modo !== 'vendas' || periodo !== 'hoje';
+    if (p.length) ref.abertos.replaceChildren(el('b', {}, 'Em aberto, ainda sem nota: '), p.map((o) => o.numeroPedido + (o.cliente && o.cliente.nome ? ' (' + o.cliente.nome + ')' : '')).join(', '));
+  }
+  function marcar() { ref.corpo.querySelectorAll('tbody tr').forEach((tr) => tr.classList.toggle('sim', !!escolhida && tr.dataset.id === escolhida.id)); }
+
+  // ---------- venda ou proposta escolhida ----------
+  function dizer(t, tipo) { ref.diz.textContent = t || ''; ref.diz.dataset.tipo = tipo || ''; }
+  function escolher(n) {
+    if (imprimindo || (n && escolhida && n.id === escolhida.id && !ref.papel.querySelector('.forte'))) return;
+    const v = modo === 'vendas';
+    escolhida = n; clearTimeout(tNota); marcar(); dizer('');
+    ref.imprimir.disabled = true; ref.imprimir.textContent = v ? 'Imprimir de novo' : 'Imprimir proposta';
+    ref.titulo.textContent = n ? (v ? 'Nota ' : 'Proposta ') + n.numero : v ? 'Cupom' : 'Proposta';
+    ref.papel.replaceChildren(recado(n ? 'Abrindo…' : v ? 'Clique em uma venda para ver o cupom.' : 'Clique em uma proposta para ver os produtos.'));
+    if (n) tNota = setTimeout(() => (v ? abrirNota(n) : abrirProposta(n)), 150);
+  }
+  const falhouPapel = (n, t) => { if (escolhida === n) ref.papel.replaceChildren(recado(t, el('button', { type: 'button', class: 'forte', onclick: () => escolher(n) }, 'Tentar de novo'))); };
+  function abrirNota(n) {
+    const f = el('iframe', { name: 'ae-hist-nota', title: 'Cupom da nota ' + n.numero });
+    const falhou = () => { clearTimeout(prazo); falhouPapel(n, 'O Bling não abriu este cupom.'); };
+    const prazo = setTimeout(falhou, 30000);
+    f.src = 'doc.view.danfe.nfce.php?idNota=' + encodeURIComponent(n.id);
+    f.onload = () => {
+      if (escolhida !== n) { clearTimeout(prazo); return; }
+      try {
+        const w = f.contentWindow, d = w.document;
+        if (!d.querySelector('#container') || (d.body.textContent || '').trim().length < 40) { falhou(); return; }
+        prepararCupom(w); clearTimeout(prazo);
+        ref.papel.querySelectorAll('.recado').forEach((r) => r.remove());
+        if (imprimivel(n)) ref.imprimir.disabled = false; else dizer('Nota ' + n.situacao.toLowerCase() + ': só para consulta.', 'atencao');
+      } catch (e) { falhou(); }
+    };
+    ref.papel.append(f); prepararCedo(f, CUPOM, prepararCupom);
+  }
+  async function abrirProposta(n) {
+    let d; try { d = await AE.bling.lerProposta(n.id); } catch (e) { falhouPapel(n, (e && e.message) || 'O Bling não respondeu.'); return; }
+    if (escolhida !== n) return;
+    const p = (a, b) => b && el('p', {}, el('b', {}, a + ': '), b);
+    ref.papel.replaceChildren(el('div', { class: 'folha' }, p('Cliente', d.cliente), p('Data', d.data), p('Vendedor', d.vendedor), p('Validade', d.validade && d.validade + ' dias'), n.virou && p('Situação', 'virou venda'),
+      d.itens.map((i) => el('div', { class: 'item' }, el('span', {}, i.nome), el('b', {}, 'R$ ' + i.total), el('small', {}, i.qtd.replace(/,00$/, '') + ' ' + i.unidade + ' × R$ ' + i.valor + (i.codigo ? ' · ' + i.codigo : '')))),
+      nro(d.desconto) > 0 && el('div', { class: 'item' }, el('span', {}, 'Desconto'), el('b', {}, '− R$ ' + d.desconto)),
+      el('div', { class: 'soma' }, el('span', {}, 'Total'), el('span', {}, 'R$ ' + d.total)), d.observacoes && el('p', {}, el('br'), el('b', {}, 'Observações: '), d.observacoes)));
+    if (AE.noCaixa()) dizer('O computador do caixa não imprime proposta.', 'atencao'); else ref.imprimir.disabled = false;
+  }
+  async function imprimir() {
+    const n = escolhida, f = ref.papel.querySelector('iframe'), v = modo === 'vendas';
+    if (imprimindo || !n || (v && !f)) return;
+    imprimindo = true; ref.imprimir.disabled = true; dizer(v ? 'Imprimindo a nota ' + n.numero + '…' : 'Abrindo a folha…');
+    try {
+      if (!v) { await AE.bling.imprimirProposta({ idBling: n.id }); dizer('Folha enviada para a janela de impressão.', 'certo'); } else {
+        const w = f.contentWindow;
+        await Promise.race([Promise.all([...w.document.images].filter((i) => !i.complete).map((i) => new Promise((r) => { i.onload = i.onerror = r; }))), espera(4000)]);
+        const t = Date.now();
+        // print() volta na hora; o fim é o afterprint. O Chrome não conta se a pessoa cancelou.
+        await Promise.race([new Promise((r) => { w.addEventListener('afterprint', r, { once: true }); w.focus(); w.aeImprimir(); }), espera(120000)]);
+        dizer(Date.now() - t < 1500 ? 'Enviada para a impressora deste computador.' : 'Confira no papel se a nota saiu.', 'certo');
+      }
+      await espera(2500);                               // clique repetido não vira segunda via
+    } catch (e) { dizer((!v && e && e.message) || 'Não consegui imprimir. Feche o histórico e tente de novo.', 'erro'); }
+    imprimindo = false; ref.imprimir.disabled = !escolhida;
+  }
+
+  // ---------- abrir e fechar ----------
+  function montar() {
+    const trocar = (f) => () => { if (imprimindo) return; f(); carregar(); };
+    casa = el('div', { id: 'ae-historico', class: 'ae-pdv-ui' });
+    raiz = casa.attachShadow({ mode: 'open' });
+    const css = el('style'); css.textContent = CSS;
+    // duas telas separadas, uma por botão: vendas e propostas (pedido do Alisson, 29/12)
+    ref.abas = [['vendas', 'Vendas'], ['propostas', 'Propostas']].map(([m, t]) => el('button', { type: 'button', class: 'aba', 'data-modo': m, 'aria-expanded': 'false', onmousedown: (e) => e.preventDefault(), onclick: () => abrir(m) }, t));
+    ref.nome = el('h2');
+    ref.dias = [['hoje', 'Hoje'], ['ontem', 'Ontem'], ['30', DIAS_LISTA + ' dias']].map(([d, t]) => el('button', { type: 'button', 'data-dia': d, onclick: trocar(() => { periodo = d; }) }, t));
+    ref.data = el('input', { type: 'date', 'aria-label': 'Outro dia', title: 'Outro dia', onchange: () => { if (imprimindo || !/^20\d\d-\d\d-\d\d$/.test(ref.data.value) || ref.data.value > diaDe(0).iso) return; periodo = ref.data.value; carregar(); } });
+    ref.busca = el('input', { type: 'search', 'aria-label': 'Procurar no histórico', autocomplete: 'off', oninput: () => { if (linhas.length) pintar(); } });
+    ref.conta = el('span', { class: 'conta', role: 'status' });
+    ref.corpo = el('div', { class: 'lista', tabIndex: -1 });
+    ref.abertos = el('p', { class: 'abertos', hidden: true });
+    ref.titulo = el('h3'); ref.papel = el('div', { class: 'papel' }); ref.diz = el('p', { class: 'diz', role: 'status' });
+    ref.imprimir = el('button', { type: 'button', class: 'forte', disabled: true, onclick: (e) => { if (e.detail < 2) imprimir(); } });
+    painel = el('section', { class: 'painel', hidden: true, role: 'dialog', 'aria-label': 'Histórico' },
+      el('header', {}, ref.nome, el('button', { type: 'button', class: 'x', onclick: fechar }, 'Fechar (Esc)')),
+      el('div', { class: 'filtro' }, ref.dias, ref.data, ref.busca, ref.conta, el('button', { type: 'button', onclick: trocar(() => {}) }, 'Atualizar')),
+      el('div', { class: 'esq' }, ref.corpo, ref.abertos),
+      el('div', { class: 'dir' }, ref.titulo, ref.papel, ref.diz, ref.imprimir));
+    raiz.append(css, el('div', { class: 'abas' }, ref.abas), el('div', { class: 'fundo', hidden: true, onclick: fechar }), painel);
+    casa.addEventListener('keydown', tecla);
+    // o botão em foco pode sumir (Tentar de novo): com a tela aberta, o teclado continua sendo dela
+    document.addEventListener('keydown', (e) => { if (casa.isConnected && !painel.hidden && !e.composedPath().includes(casa)) tecla(e); }, true);
+    ['keyup', 'keypress'].forEach((t) => casa.addEventListener(t, (e) => e.stopPropagation()));
+  }
+  function tecla(e) {
+    e.stopPropagation();                                // atalhos do Bling não disparam por baixo
+    if (painel.hidden) return;
+    if (e.key === 'Escape') { e.preventDefault(); fechar(); return; }
+    if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || raiz.activeElement === ref.data) return;
+    e.preventDefault();
+    const f = filtradas(), i = f.findIndex((n) => escolhida && n.id === escolhida.id), n = f[Math.max(0, Math.min(f.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+    if (n) { escolher(n); const tr = ref.corpo.querySelector('tr.sim'); if (tr) tr.scrollIntoView({ block: 'nearest' }); }
+  }
+  function abrir(m) {
+    clearTimeout(tApagar); volta = document.activeElement; modo = m; periodo = m === 'vendas' ? 'hoje' : '30'; ref.busca.value = '';
+    ref.nome.textContent = m === 'vendas' ? 'Histórico de vendas' : 'Histórico de propostas'; painel.setAttribute('aria-label', ref.nome.textContent);
+    painel.hidden = false; raiz.querySelector('.fundo').hidden = false; ref.abas.forEach((b) => b.setAttribute('aria-expanded', String(b.dataset.modo === m)));
+    ref.busca.focus(); carregar();
+  }
+  function fechar() {
+    if (imprimindo) return;
+    vez++; painel.hidden = true; raiz.querySelector('.fundo').hidden = true; ref.abas.forEach((b) => b.setAttribute('aria-expanded', 'false')); escolher(null);
+    if (volta && volta.isConnected && volta.focus) volta.focus();
+    clearTimeout(tApagar); tApagar = setTimeout(largarQuadro, 10 * 60000); // aberto de novo logo, responde na hora; depois, não pesa
+  }
+  // só existe junto com a tela nova
+  AE.historico = (sim) => { if (sim) { if (!casa) montar(); document.body.append(casa); } else if (casa) { imprimindo = false; if (!painel.hidden) fechar(); largarQuadro(); casa.remove(); } };
 })();
 
 // ---------- partida do beta ----------
@@ -2082,7 +2412,7 @@ AE.secao = '';
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.19', el = AE.el;
+  const VERSAO = '4.0.0-beta.20', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
@@ -2496,9 +2826,10 @@ dialog.t2-pa.t2-pa.t2-pa{margin:auto;padding:0}
 .ae-app .t3-ncm input{width:190px;height:46px;padding:0 12px;border:2px solid #1E1E1E;border-radius:6px;font:600 20px/1 Inter,system-ui,sans-serif}
 .t3-ncm span{color:#555;font-size:14px}
 .ae-selo{align-self:center;color:#6A6F74;font:500 13px/1 Inter,system-ui,sans-serif;white-space:nowrap}
-/* a aba "Vendas do dia" fica no alto à direita: o nome do cliente termina antes dela */
-@media(min-width:1001px){body:has(#ae-vendas) .am .ae-resumo span{padding-right:340px}}
-@media(max-width:1000px){.ae-selo{display:none}}
+/* as abas Vendas e Propostas ficam no alto à direita: o nome do cliente termina antes dela. O Vendas do dia avulso some enquanto a tela nova está aberta */
+.am .ae-resumo span{padding-right:420px}
+body:has(.ae-app) #ae-vendas{display:none}
+@media(max-width:1000px){.ae-selo,.am .ae-resumo span{display:none}}
 body:has(.ae-app) #ae-pdv-barra{display:none!important}
 
 #ae-guia [hidden],#ae-guia-foco[hidden]{display:none!important}
@@ -2509,10 +2840,11 @@ body:has(.ae-app) #ae-pdv-barra{display:none!important}
     if (document.querySelector('.ae-app')) return;
     const guia = document.getElementById('ae-guia'); if (guia) [...guia.querySelectorAll('button')].find((b) => b.textContent === 'Fechar').click();
     mostrarMenu(false); barra.hidden = true; AE.ajudaDesligada = false;
-    AE.iniciar(document.body, { telaNormal: fechar, selo }); // página inteira: menu e pedidos do Bling voltam ao fechar
+    AE.iniciar(document.body, { telaNormal: fechar, selo }); AE.historico(true); // página inteira: menu e pedidos do Bling voltam ao fechar
   }
   function fechar() {
     if (AE.fecharAjuda) AE.fecharAjuda();
+    AE.historico(false);
     document.querySelectorAll('.ae-app, .ae-foco').forEach((x) => x.remove());
     barra.hidden = false; AE.ajudaDesligada = true;
   }
