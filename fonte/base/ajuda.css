@@ -1,0 +1,25 @@
+/* painel de ajuda e passeio */
+.ae-pdv-ui footer:not(.ae-pe){display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.ae-pdv-ui footer:not(.ae-pe) button,#ae-ajuda .ae-volta{min-height:44px;padding:0 18px;border:1px solid #999;border-radius:9px;background:#fff;color:#1E1E1E;font:700 15px Inter,system-ui,sans-serif;cursor:pointer}
+.ae-pdv-ui footer:not(.ae-pe) .ae-ok,#ae-ajuda .ae-volta{border-color:#3A8449;background:#3A8449;color:#fff}
+.ae-pdv-ui footer:not(.ae-pe) .ae-link{border-color:transparent;margin-right:auto;padding:0;text-decoration:underline;font-weight:600}
+.ae-pdv-ui button:focus-visible,.ae-pdv-ui select:focus-visible{outline:3px solid #1A73E8;outline-offset:2px}
+#ae-ajuda{position:fixed;right:0;top:0;bottom:0;z-index:99995;width:min(400px,100%);overflow:auto;padding:20px;background:#fff;color:#1E1E1E;font:500 16px/1.5 Inter,system-ui,sans-serif;box-shadow:-10px 0 40px rgba(0,0,0,.3)}
+#ae-ajuda header{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:16px}
+#ae-ajuda h2{margin:0;font:700 22px/1.25 Inter,system-ui,sans-serif;color:#1E1E1E}
+#ae-ajuda header button{flex:none;width:40px;height:40px;border:0;border-radius:8px;background:#EEE;color:#1E1E1E;font-size:16px;cursor:pointer}
+#ae-ajuda ol{margin:0 0 20px;padding-left:24px;list-style:decimal}
+#ae-ajuda ol li{margin-bottom:12px;padding-left:4px;list-style:decimal}
+#ae-ajuda ul{margin:14px 0 20px;padding:0;list-style:none}
+#ae-ajuda ul button{width:100%;min-height:46px;padding:8px 4px;border:0;border-bottom:1px solid #DDD;background:none;color:#1E1E1E;font:600 16px/1.3 Inter,system-ui,sans-serif;text-align:left;cursor:pointer}
+#ae-ajuda ul button:hover{background:#F4F4F4}
+#ae-ajuda .ae-volta{width:100%}
+.ae-foco{position:fixed;inset:0;z-index:99996;font:500 16px/1.45 Inter,system-ui,sans-serif;color:#1E1E1E}
+.ae-foco .ae-luz{position:fixed;border:3px solid #fff;border-radius:10px;box-shadow:0 0 0 9999px rgba(20,20,20,.65)}
+.ae-foco .ae-luz.ae-sem{inset:0;border:0;border-radius:0;box-shadow:none;background:rgba(20,20,20,.65)}
+.ae-foco .ae-balao{position:fixed;width:min(360px,calc(100vw - 24px));padding:18px;border-radius:12px;background:#fff}
+.ae-foco b{font-size:18px}
+.ae-foco p{margin:6px 0 14px}
+#ae-ajuda h3{margin:18px 0 0;font:700 15px Inter,system-ui,sans-serif;color:#555}
+.ae-app~#ae-ajuda{bottom:71px}
+@media(max-width:800px){.ae-app~#ae-ajuda{bottom:0}}

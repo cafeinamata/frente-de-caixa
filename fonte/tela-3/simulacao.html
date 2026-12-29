@@ -1,0 +1,16 @@
+<!DOCTYPE html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Simulação da tela 3</title>
+<link rel="stylesheet" href="../base/visual.css"><link rel="stylesheet" href="tela.css"><body>
+<script src="../base/nucleo.js"></script><script src="../base/bling-falso.js"></script><script src="ajuda.js"></script><script src="tela.js"></script>
+<script>
+// venda pronta de exemplo, só para abrir direto na tela 3. Nada é gravado no Bling.
+AE.tela({ id: 'inicio', titulo: 'Início', montar(e) { e.append(AE.el('p', {}, 'Aqui entra a tela 1.')); } });
+AE.tela({ id: 'produtos', titulo: 'Produtos', montar(e) { e.append(AE.el('p', {}, 'Aqui entra a tela 2.')); } });
+window.abrir = (extra) => {
+  document.body.querySelectorAll('.ae-app').forEach((x) => x.remove());
+  const v = Object.assign(AE.novaVenda(), { vendedor: AE.falso.vendedores[0], cliente: { tipo: 'cadastrado', ...AE.falso.clientes[0] },
+    itens: [{ ...AE.falso.produtos[0], qtd: 3 }, { ...AE.falso.produtos[2], qtd: 12.5 }], desconto: { tipo: 'pct', valor: 5 } }, extra);
+  sessionStorage.setItem('ae-pdv-venda', JSON.stringify({ venda: v, tela: 'pagamento' }));
+  window.app = AE.iniciar(document.body, { abrirAjuda: (id) => { window.ajudaAberta = id; } });
+};
+abrir();
+</script></body></html>

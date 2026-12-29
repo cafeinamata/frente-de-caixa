@@ -1,0 +1,8 @@
+AE.ajuda([
+  { id: 'orcamento', titulo: 'O cliente só quer saber o preço', alvo: '#ae-avancar', passos: ['Confira os produtos, o total e a validade.', 'Clique em "Abrir no Bling para salvar".', 'O Bling abre já preenchido. Confira e clique em Salvar lá.', 'Orçamento não passa no caixa e não emite nota.'] },
+  { id: 'orcamento-mudar', titulo: 'Preciso mudar um produto, a quantidade ou o desconto', passos: ['Clique em "Mudar produtos ou desconto".', 'Arrume e siga em frente até a tela do orçamento.', 'A validade e a observação que você escreveu continuam guardadas.'] },
+  { id: 'orcamento-whats', titulo: 'Quero imprimir ou mandar o orçamento no WhatsApp', passos: ['Salve o orçamento no Bling primeiro.', 'Na faixa do alto, digite o número que o Bling deu.', 'Clique em imprimir ou em copiar o texto.', 'Na conversa do cliente, cole com Ctrl+V, confira e envie. Nada é enviado sozinho.'] },
+  { id: 'orcamento-errado', titulo: 'Salvei e vi um erro no orçamento', passos: ['Peça ao responsável para arrumar ou excluir a proposta no Bling.', 'Se for fazer outro, anote o número antigo para ele excluir.'] },
+  { id: 'orcamento-duvida', titulo: 'Não sei se o orçamento foi salvo', passos: ['Abra Vendas > Propostas comerciais no Bling.', 'Procure pelo cliente e pelo valor.', 'Se estiver lá, clique em "Já salvei: próximo cliente".', 'Se não estiver, clique em "Não salvei: abrir de novo".'] },
+  { id: 'orcamento-levou', titulo: 'O cliente resolveu levar agora', passos: ['Se ainda não salvou, clique em "Mudar vendedor ou cliente" e troque de orçamento para venda.', 'Se já salvou, abra a proposta no Bling e gere o pedido de venda por lá.'] },
+]);

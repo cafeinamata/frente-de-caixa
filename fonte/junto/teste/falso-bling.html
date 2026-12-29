@@ -1,0 +1,27 @@
+<!DOCTYPE html><html lang="pt-BR"><meta charset="utf-8"><title>Simulação</title>
+<style>body{margin:0;font:14px sans-serif}.mdc-layout-grid__inner{display:block;width:420px;padding:10px}.aba{display:none}.aba.on{display:block}.abas span{padding:8px 20px;display:inline-block;background:#ccd}.rod{position:fixed;bottom:0;left:0;padding:10px;width:420px}.ui-dialog{position:fixed;right:0;top:0;width:400px;background:#fff;border:1px solid}</style>
+<body><h1 id="tit">Venda</h1><button id="btn_nova_venda">Nova venda</button><div id="lateral"></div>
+<div class="abas"><div class="step"><span>Produto</span></div><div class="step"><span>Cliente</span></div><div class="step"><span>Pagamento</span></div></div>
+<div class="aba on" data-n="Produto"><div class="mdc-layout-grid__inner"><div><input id="busca_produto"><button id="ins">Inserir</button></div></div></div>
+<div class="aba" data-n="Cliente">cliente</div>
+<div class="aba" data-n="Pagamento"><div id="parc"></div><a id="mais">Adicionar outra parcela</a><input id="nome_vendedor"></div>
+<div class="rod"><button id="btn_cancelar_venda">Excluir venda</button><button id="btn_finalizar_venda">Finalizar venda</button></div>
+<script src="../node_modules/jquery/dist/jquery.min.js"></script><script src="../node_modules/jquery-ui-dist/jquery-ui.min.js"></script>
+<script>
+const F=['Cartão de crédito','Cartão de débito','Dinheiro','Pix','Boleto','Crediário','Cheque','Vale','Transferência','Outros'];
+const store={state:{items:[],pendingOrders:[],paymentInfo:{nomeVendedor:''}}};
+window.log=[];window.salvos=[];let num='',parc=[0];
+const rec=location.search.includes('recusa'),sem=location.search.includes('semforma');
+function desenha(){tit.textContent='Venda'+(num?' - Pedido '+num:'');parcEl();lateral.innerHTML=store.state.pendingOrders.map(p=>'<div>Pedido '+p.numeroPedido+'</div>').join('')}
+function parcEl(){const d=document.getElementById('parc');d.innerHTML='';if(sem)return;parc.forEach((v,i)=>{const s=document.createElement('select');F.forEach((n,j)=>s.add(new Option(n,j+1)));s.selectedIndex=v;$(s).on('change',()=>{if(!rec)parc[i]=s.selectedIndex;setTimeout(parcEl,50)});d.append(s)})}
+document.querySelectorAll('.abas span').forEach(s=>s.onclick=()=>document.querySelectorAll('.aba').forEach(a=>a.classList.toggle('on',a.dataset.n===s.textContent)));
+$('#nome_vendedor').autocomplete({source:[],select(e,u){store.state.paymentInfo.nomeVendedor=u.item.value}});
+ins.onclick=()=>{store.state.items=[...store.state.items,{x:1}];if(!num&&store.state.paymentInfo.nomeVendedor)num='500'+salvos.length;desenha()};
+mais.onclick=()=>{parc.push(0);desenha()};
+function limpa(){store.state.items=[];store.state.paymentInfo.nomeVendedor='';num='';parc=[0];desenha()}
+btn_nova_venda.onclick=limpa;
+window.abrir=(n,f)=>{num=n;store.state.items=[{x:1}];store.state.paymentInfo.nomeVendedor='V';parc=[f];desenha()};
+window.frenteCaixa={getGlobalVar:()=>false,loadOpenOrders(){},saveOrder(){salvos.push({num,parc:parc.map(i=>F[i])});return $.Deferred().resolve()}};
+window.resumo=()=>{const d=document.createElement('div');d.className='ui-dialog';d.innerHTML='<button>Cancelar</button><button>Fechar pedido</button>';d.children[0].onclick=()=>d.remove();d.children[1].onclick=()=>{log.push('fechou '+parc.map(i=>F[i]));d.remove();limpa()};document.body.append(d)};
+$('#btn_finalizar_venda').on('click',()=>{log.push('finalizar '+parc.map(i=>F[i]));resumo()});desenha();
+</script><script src="../pdv-america-v3.1.0.user.js"></script></body></html>

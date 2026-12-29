@@ -1,0 +1,34 @@
+<!DOCTYPE html><html lang="pt-BR"><meta charset="utf-8"><title>PDV de mentira, com os ids do raio-X</title>
+<!-- Imita o comportamento ESPERADO do Bling. Passar aqui não prova que o Bling de verdade se comporta igual. -->
+<style>body{margin:0;font:14px sans-serif}.container-painel-base{position:absolute;left:8px;top:56px;right:128px;height:640px;overflow:auto;border:1px solid #ccc}</style><body>
+<input id="campo_busca"><button id="btn_nova_venda">Nova venda</button>
+<div class="container-painel-base"><div class="cabecalho-painel"><span id="tit">Venda</span></div>
+<input id="busca_produto"><input type="checkbox" id="leitor_codigo_barras"><input id="id_produto"><input id="id_linha_produto"><input id="qtde" value="1,00"><input id="desconto_item" value="0,00"><input id="valor_unitario" value="0,00"><input id="preco_total" value="0,00"><button id="inserir_produto">Inserir</button>
+<input id="contato"><input id="id_contato" type="hidden"><input id="nome_vendedor"><input id="id_vendedor" type="hidden">
+<input id="sub_total" value="0,00"><input id="valor_desconto" value="0,00"><button id="desconto_venda_button">R$</button><input id="total_venda" value="0,00"><div id="pag_grparcelas"></div>
+<div class="rodape-painel"><button id="btn_cancelar_venda">Excluir venda</button><button id="btn_finalizar_venda">Finalizar venda</button></div></div>
+<div class="container-menu-checkout" id="lateral" style="position:fixed;right:0;top:56px;width:112px"></div>
+<script src="/node_modules/jquery/dist/jquery.min.js"></script><script src="/node_modules/jquery-ui-dist/jquery-ui.min.js"></script>
+<script>
+const store={state:{items:[],orderData:{numeroPedido:''},pendingOrders:[{id:1,numeroPedido:4770}],contactData:{id:'',nome:''},paymentInfo:{idVendedor:'',nomeVendedor:''},config:{consumidorFinal:{id:99},get certificado(){window.leuCertificado=1}}}};
+window.F={finalizou:0,excluiu:0,salvou:0,novas:0,falhaSalvar:0,limite:Infinity,naoInclui:0,cliques:0};let prox=4800,forma='2';
+const s=store.state,n=x=>Number(String(x).replace(/\./g,'').replace(',','.'))||0,b=x=>x.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}),r=x=>Math.round(Number((x*100).toPrecision(12)))/100;
+const V=[{id:'7',value:'Ana Exemplo',label:'Ana Exemplo'}],C=[{id:'50',value:'Obra Exemplo',label:'Obra Exemplo',vend:'8'},{id:'99',value:'Consumidor Final',label:'Consumidor Final'}];
+const P=[{id:101,codigo:'DIS',nome:'Disjuntor 10A',preco:'9,50',unidade:'UN'},{id:102,codigo:'CAB',nome:'Cabo 2,5mm',preco:'2,79',unidade:'M'},{id:103,codigo:'QUA',nome:'Quadro',preco:'1.234,56',unidade:'PC'}];
+const fonte=(l)=>(q,cb)=>setTimeout(()=>cb(l.filter(x=>JSON.stringify(x).toLowerCase().includes(q.term.toLowerCase()))),30);
+// o Bling salva sozinho o pedido em aberto quando há vendedor e produto
+const auto=()=>{if(s.items.length&&s.paymentInfo.nomeVendedor&&!s.orderData.numeroPedido){s.orderData.numeroPedido=prox++;tit.textContent='Venda - Pedido '+s.orderData.numeroPedido}};
+const total=()=>{const t=s.items.reduce((a,i)=>a+i.t,0),d=n($('#valor_desconto').val());$('#sub_total').val(b(t));if(d>F.limite)return;$('#total_venda').val(b(r(t-d)));auto()};
+function parc(){$('#pag_grparcelas').html('<select><option value="0">Selecione</option><option value="2">Cartão de crédito</option><option value="3">Dinheiro</option><option value="4">Pix</option></select>').find('select').val(forma).on('change',e=>{forma=e.target.value;setTimeout(parc,50)})}
+$('#nome_vendedor').autocomplete({source:fonte(V),select(e,u){s.paymentInfo.idVendedor=u.item.id;s.paymentInfo.nomeVendedor=u.item.value;auto()}});
+$('#contato').autocomplete({source:fonte(C),select(e,u){setTimeout(()=>{s.contactData={id:u.item.id,nome:u.item.value};if(u.item.vend)s.paymentInfo.nomeVendedor='Bia'},80)}});
+$('#busca_produto').autocomplete({source:fonte(P),select(e,u){e.preventDefault();setTimeout(()=>{$('#id_produto').val(u.item.id);$('#qtde').val('1,00');$('#valor_unitario').val(u.item.preco);$('#preco_total').val(u.item.preco)},40);return false}});
+$('#qtde').on('blur',()=>setTimeout(()=>$('#preco_total').val(b(r(n($('#qtde').val())*n($('#valor_unitario').val())))),20));
+$('#valor_desconto').on('blur',()=>setTimeout(total,20));
+$('#inserir_produto').on('click',()=>{F.cliques++;if(F.cliques===F.naoInclui)return;const i={id:$('#id_produto').val(),q:n($('#qtde').val()),t:n($('#preco_total').val())};setTimeout(()=>{s.items.push(i);$('#id_produto').val('');total();parc()},30)});
+$(document).on('click','#btn_finalizar_venda',()=>F.finalizou++);$('#btn_cancelar_venda').on('click',()=>F.excluiu++);
+$('#btn_nova_venda').on('click',()=>{F.novas++;s.items=[];s.orderData={numeroPedido:''};s.contactData={id:'',nome:''};s.paymentInfo={idVendedor:'',nomeVendedor:''};forma='2';$('#valor_desconto,#sub_total,#total_venda').val('0,00');tit.textContent='Venda';parc()});
+window.pedidos=[];
+window.frenteCaixa={gerarNfce(){F.nota=1},showSaleResume(){F.nota=1},getGlobalVar:()=>false,loadOpenOrders(){},saveOrder(){F.salvou++;if(F.falhaSalvar-->0)return Promise.reject();fetch(location.pathname).catch(()=>{});const d=$.Deferred();setTimeout(()=>{pedidos.push(JSON.parse(JSON.stringify({num:s.orderData.numeroPedido,itens:s.items,cliente:s.contactData,vend:s.paymentInfo.nomeVendedor,forma,desconto:$('#valor_desconto').val(),total:$('#total_venda').val()})));if(!s.pendingOrders.some(p=>p.numeroPedido===s.orderData.numeroPedido))s.pendingOrders.push({id:2,numeroPedido:s.orderData.numeroPedido});d.resolve()},60);return d}};
+parc();
+</script><!--SCRIPTS--></body></html>

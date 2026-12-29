@@ -1,0 +1,20 @@
+<!DOCTYPE html><html lang="pt-BR"><meta charset="utf-8"><title>PDV de mentira com os mesmos campos do Bling</title><body>
+<!-- Imita o comportamento ESPERADO dos campos. Passar aqui não prova que o Bling de verdade se comporta igual. -->
+<input id="busca_produto"><input type="checkbox" id="leitor_codigo_barras">
+<input id="id_produto"><input id="id_linha_produto"><input id="qtde" value="1,00"><input id="desconto_item" value="0,00"><input id="valor_unitario" value="0,00"><input id="preco_total" value="0,00"><button id="inserir_produto">Inserir</button>
+<input id="sub_total" value="0,00"><input id="valor_desconto" value="0,00"><button id="desconto_venda_button">R$</button><input id="total_venda" value="0,00">
+<script src="teste-lib/jquery.min.js"></script><script src="teste-lib/jquery-ui.min.js"></script><script src="../base/nucleo.js"></script><script src="bling.js"></script>
+<script>
+const store={state:{items:[],orderData:{numeroPedido:123}}};
+const P=[{id:101,codigo:'DIS',nome:'Disjuntor 10A',preco:'9,50',unidade:'UN',estoque:'40,00'},{id:102,codigo:'CAB',nome:'Cabo 2,5mm',preco:'1.234,56',unidade:'M'},{id:103,codigo:'FIT',nome:'Fita',preco:0.5}];
+window.F={semResposta:false,percentual:false,precoMuda:0,naoInclui:0,tarde:0,semPreco:false,janela:false,limite:Infinity,cliques:0,buscas:0};
+const n=s=>Number(String(s).replace(/\./g,'').replace(',','.'))||0,b=x=>x.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}),r=x=>Math.round(Number((x*100).toPrecision(12)))/100;
+const total=()=>{const s=store.state.items.reduce((a,i)=>a+i.t,0);$('#sub_total').val(b(s));const d=n($('#valor_desconto').val()),v=F.percentual?r(s*d/100):d;if(v>F.limite)return;$('#total_venda').val(b(r(s-v)))};
+$('#busca_produto').autocomplete({source(q,cb){F.buscas++;if(F.semResposta)return;if(F.aviso&&(F.aviso===true||F.aviso===q.term)){setTimeout(()=>cb([{response:'x',class:'y',label:'<b>Aviso</b> do Bling'}]),30);return}setTimeout(()=>cb((F.misto?[{response:'x',class:'y',label:'Aviso'}]:[]).concat(P.filter(p=>(p.nome+p.codigo).toLowerCase().includes(q.term.toLowerCase())).map(p=>F.semPreco?{id:p.id,nome:p.nome}:p))),30)},
+ select(e,ui){e.preventDefault();setTimeout(()=>{$('#id_produto').val(ui.item.id);$('#qtde').val('1,00');$('#valor_unitario').val(b(n(ui.item.preco.toString().replace(/^(\d+)\.(\d)$/,'$1,$2'))+F.precoMuda));$('#preco_total').val($('#valor_unitario').val())},40);return false}});
+$('#qtde').on('blur',()=>setTimeout(()=>$('#preco_total').val(b(r(n($('#qtde').val())*n($('#valor_unitario').val())))),20));
+$('#valor_desconto').on('blur',()=>setTimeout(total,20));
+$('#desconto_venda_button').on('click',()=>{F.percentual=!F.percentual});
+$('#inserir_produto').on('click',()=>{F.cliques++;if(F.janela){$('<div class="ui-dialog">Lote</div>').appendTo('body');return}if(F.naoInclui&&F.cliques===F.naoInclui)return;const i={q:n($('#qtde').val()),t:n($('#preco_total').val()),x:$('#id_produto').val()};setTimeout(()=>{store.state.items.push(i);$('#id_produto').val('');total()},F.tarde&&F.cliques===F.tarde?700:30)});
+Object.assign(AE.limitesTela2,{busca:400,passo:400,conta:300});
+</script></body></html>

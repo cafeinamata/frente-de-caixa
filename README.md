@@ -1,3 +1,5 @@
+> **Continuando este projeto?** Comece por [PASSAGEM.md](PASSAGEM.md). O código-fonte está em [`fonte/`](fonte/).
+
 # Frente de Caixa América: beta 4.0.0-beta.6
 
 Telas novas do balcão para **experimentar**, com vendedores, clientes e produtos de exemplo.

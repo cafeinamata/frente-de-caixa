@@ -1,0 +1,12 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Simulação: orçamento</title>
+<link rel="stylesheet" href="../../base/visual.css"><link rel="stylesheet" href="tela.css"><body>
+<script src="../../base/nucleo.js"></script><script src="tela.js"></script><script src="../../base/bling-falso.js"></script><script src="bling.js"></script><script src="ajuda.js"></script>
+<script>
+const store = { state: { config: { consumidorFinal: { id: location.search.includes('semconsumidor') ? '' : '777' } } } }; // como no Bling: global, fora de window
+// Nada é gravado no Bling. Produtos e pessoas são exemplos. As duas páginas são de mentira.
+Object.assign(AE.orcamentoCfg, { ligado: !location.search.includes('desligado'), bling: 'simulacao-bling.html' + location.search, pdv: 'simulacao.html' + location.search });
+window.app = AE.iniciar(document.body, {});
+window.semear = () => { Object.assign(app.venda, { tipo: 'orcamento', vendedor: AE.falso.vendedores[0], cliente: AE.falso.clientes[1],
+  itens: [{ ...AE.falso.produtos[3], qtd: 8 }, { ...AE.falso.produtos[2], qtd: 12.5 }], desconto: { tipo: 'valor', valor: 1488 } }); app.irPara('proposta'); };
+if (!app.venda.itens.length && !sessionStorage.getItem('sim-visto')) { sessionStorage.setItem('sim-visto', '1'); semear(); }
+</script></body></html>

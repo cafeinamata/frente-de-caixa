@@ -1,6 +1,6 @@
 # Vendas do dia 0.1.0: aba no Frente de Caixa
 
-Pedido do Alisson (29/12/2026): uma aba na tela do Frente de Caixa com as vendas do dia, para conferir uma venda ou imprimir de novo.
+Pedido do dono da loja (29/12/2026): uma aba na tela do Frente de Caixa com as vendas do dia, para conferir uma venda ou imprimir de novo.
 
 **Só passou em simulação.** Falta abrir no Bling de verdade.
 

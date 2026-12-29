@@ -1,0 +1,15 @@
+.t3-tres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.t3-pagar>*+*{margin-top:14px}
+.ae-app .t3-formas{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.ae-app .t3-formas button{padding:8px 14px}
+.t3-formas small{display:block;font-weight:500;font-size:13px}
+.t3-linha{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;padding-top:12px;border-top:1px solid #E1E5EA}
+.t3-linha>strong{flex:1 1 110px;align-self:center}
+.ae-app .t3-campo{margin:0}
+.t3-campo input,.t3-campo select{width:126px}
+.t3-campo input[readonly]{background:var(--ae-fundo)}
+.t3-troco{font-size:20px}
+.t3-check{display:flex;gap:12px;align-items:center;font-weight:600}
+.ae-app .t3-check input{width:24px;height:24px;min-height:0}
+/* "Enviar para o caixa" continua vermelho, como já é hoje no balcão */
+.ae-app:has(.t3) #ae-avancar{border-color:var(--ae-vermelho);background:var(--ae-vermelho)}

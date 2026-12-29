@@ -1,0 +1,21 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Página de propostas de mentira</title><link rel="stylesheet" href="orcamento-bling.css"><body>
+<!-- Imita só os ids do raio-X. A 2ª linha e o formato das buscas são CHUTES, trocáveis por ?linha= -->
+<input id="codigo"><input id="obs"><input id="contato"><input id="idContato"><input id="nomeVendedor"><input id="idVendedor">
+<table id="itens"><tbody></tbody></table><a id="aNovaLinhaItem">nova</a>
+<input id="desconto"><input id="totalOrcamento"><input id="validade"><textarea id="observacao"></textarea><button id="botaoSalvar">Salvar</button>
+<script>
+window.cliques=0;const Q=new URLSearchParams(location.search),modo=Q.get('linha')||'igual';window.falha=Q.get('falha')||'';
+const br=t=>Number(String(t||0).replace(/\./g,'').replace(',','.')),fmt=n=>n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const D={c:[{id:'776',idField:'idContato',value:'Consumidor Final'},{id:'777',idField:'idContato',value:'Consumidor Final'},{id:'11',idField:'idContato',value:'Obra <b>Teste</b> & Filhos'},{id:'12',idField:'idContato',value:'Obra <b>Teste</b> & Filhos'}],v:[{id:1,value:'Vendedor Um'}],p:[{response:'aviso',class:'x',label:'Aviso do Bling, sem id'},{id:101,value:'Disjuntor',preco:9.5},{id:103,value:'Cabo',preco:2.79},{id:104,value:'Refletor',preco:110}]};
+const W=new Map();window.jQuery=c=>({data:k=>k==='ui-autocomplete'?W.get(c):undefined});jQuery.Event=t=>({type:t});
+const auto=(c,lista,sel)=>W.set(c,{options:{select:sel},source:(r,ok)=>setTimeout(()=>ok(falha==='busca'?[]:lista),30),_trigger(n,e,u){return this.options.select.call(c,e,u)}});
+auto(contato,D.c,(e,u)=>{contato.value=u.item.value;idContato.value=u.item.id;return false});auto(nomeVendedor,D.v,(e,u)=>{nomeVendedor.value=u.item.value;idVendedor.value=u.item.id;return false});
+const soma=()=>{let t=0;document.querySelectorAll('#itens tr').forEach(r=>{const g=n=>r.querySelector('[data-n='+n+']');const s=Math.round(br(g('quantidade').value)*br(g('precounitario').value)*100)/100;g('precototal').value=fmt(s);t+=s});totalOrcamento.value=fmt(t-br(desconto.value)+(falha==='total'?1:0))};
+let n=0;function linha(){n++;const tr=document.createElement('tr'),s=n>1&&modo==='numero'?n:n>1&&modo==='traco'?'_'+n:'';
+['produto','produtoId','codigo','un','quantidade','precoLista','descontoItem','precounitario','precototal'].forEach(k=>{const td=document.createElement('td'),i=document.createElement('input');i.id=(n>1&&modo==='estranho'?'x'+n+'_':'')+k+s;i.dataset.n=k;td.append(i);tr.append(td)});
+document.querySelector('#itens tbody').append(tr);const g=k=>tr.querySelector('[data-n='+k+']');g('quantidade').value='1';
+auto(g('produto'),D.p,(e,u)=>{g('produto').value=u.item.value;g('produtoId').value=u.item.id;setTimeout(()=>{if(falha==='preco')setTimeout(()=>{g('precounitario').value=fmt(u.item.preco+1);soma()},200);else{g('precounitario').value=g('precounitario').value||fmt(u.item.preco)}soma()},20);return false})}
+linha();aNovaLinhaItem.onclick=()=>setTimeout(linha,40);document.addEventListener('change',soma);botaoSalvar.onclick=()=>cliques++;
+if(falha==='cheio')idContato.value='9';
+</script><script src="../../base/nucleo.js"></script><script src="tela.js"></script><script src="bling.js"></script><script src="orcamento-bling.js"></script>
+<script>Object.assign(AE.orcamentoCfg,{ligado:true,bling:'simulacao-bling.html'+location.search,pdv:'simulacao.html'+location.search});AE.orcamentoBling.iniciar().then(r=>{window.fim=r})</script></body></html>

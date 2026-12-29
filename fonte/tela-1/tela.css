@@ -1,0 +1,16 @@
+.ae-app .t1-opcoes{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ae-app .t1-opcoes small{display:block;font-size:14px;font-weight:500}
+.ae-app .t1-entrada{display:block;width:100%;margin:0}
+.ae-app .t1-cliente{margin-top:12px}
+.ae-app .t1-atalhos{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.ae-app .t1-lista{list-style:none;margin:4px 0 0;padding:4px;border:1px solid var(--ae-linha);border-radius:9px;background:#fff;max-height:280px;overflow:auto}
+.ae-app .t1-lista[hidden]{display:none}
+.ae-app .t1-lista li{min-height:44px;margin:0;padding:10px 12px;border-radius:6px;cursor:pointer}
+.ae-app .t1-lista li[aria-selected="true"]{background:#E8E8E8}
+.ae-app .t1-lista small,.ae-app .t1-marcado small{display:block;color:var(--ae-suave);font-size:14px}
+.ae-app .t1-dica{margin:8px 0 0;min-height:21px;font-size:15px}
+.ae-app .t1-dica.t1-falhou{color:#A50D26;font-weight:700}
+.ae-app .t1-marcado{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 14px;border:2px solid var(--ae-verde);border-radius:9px;background:#F1F8F3}
+.ae-app .t1-marcado b{display:block;font-size:17px;overflow-wrap:anywhere}
+.ae-app .t1-marcado button{flex:none}
+@media(max-width:520px){.ae-app .t1-opcoes{grid-template-columns:1fr}}

@@ -1,0 +1,87 @@
+/* o CSS geral do Bling não pode deformar os campos; :where mantém a força baixa e as regras abaixo vencem */
+.ae-app :where(button,input,select,textarea,label,table,th,td,h2,h3,p,ul,ol,li){float:none;letter-spacing:normal;text-transform:none;text-indent:0;text-shadow:none}
+.ae-app :where(button,input,select,textarea){width:auto;height:auto;max-width:100%;margin:0;box-shadow:none}
+.ae-app :where(label){width:auto;color:inherit}
+.ae-app :where(table,tr,th,td){background:none}
+/* Visual comum. Cada tela usa estas classes; o que for só dela começa com .t1- .t2- .t3- .tp- */
+.ae-app{--ae-vermelho:#C8102E;--ae-verde:#2E7D43;--ae-tinta:#1E1E1E;--ae-suave:#555;--ae-linha:#C9C9C9;--ae-fundo:#F4F4F4;position:fixed;inset:0;z-index:99980;display:flex;flex-direction:column;background:#fff;color:var(--ae-tinta);font:500 16px/1.45 Inter,system-ui,sans-serif}
+.ae-app *{box-sizing:border-box}
+.ae-cab{display:flex;gap:24px;align-items:center;justify-content:space-between;padding:12px 24px;background:var(--ae-tinta);color:#fff}
+.ae-passos{display:flex;gap:24px;margin:0;padding:0;list-style:none;font-weight:600}
+.ae-passos li{opacity:.65;padding:4px 0;border-bottom:3px solid transparent}
+.ae-passos li.ae-feito{opacity:.9}
+.ae-passos li[aria-current]{opacity:1;border-color:var(--ae-vermelho)}
+.ae-resumo{display:flex;gap:16px;align-items:baseline;min-width:0}
+.ae-resumo span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ae-resumo strong{font-size:26px;white-space:nowrap}
+.ae-corpo{flex:1;min-height:0;overflow:auto;padding:24px;outline:0}
+.ae-corpo>*{max-width:1100px;margin-inline:auto}
+.ae-pe{display:flex;gap:10px;align-items:center;padding:12px 24px;border-top:1px solid var(--ae-linha);background:#fff}
+.ae-espaco{flex:1}
+.ae-aviso{margin:0;padding:12px 24px;background:var(--ae-vermelho);color:#fff;font-weight:700}
+.ae-aviso:empty{display:none}
+.ae-aviso[data-tipo="certo"]{background:var(--ae-verde)}
+.ae-app .ae-aviso button{margin-left:8px;min-height:32px;background:transparent;color:#fff;border-color:#fff}
+.ae-app h2{margin:0 0 12px;font:700 22px/1.25 Inter,system-ui,sans-serif}
+.ae-app h3{margin:0 0 8px;font:700 17px/1.3 Inter,system-ui,sans-serif}
+.ae-app section{margin-bottom:28px}
+.ae-app button{min-height:46px;padding:0 18px;border:1px solid #999;border-radius:9px;background:#fff;color:var(--ae-tinta);font:700 16px Inter,system-ui,sans-serif;cursor:pointer}
+.ae-app button:disabled{opacity:.55;cursor:default}
+.ae-app button.ae-ok{border-color:var(--ae-vermelho);background:var(--ae-vermelho);color:#fff}
+.ae-app .ae-campo{display:flex;flex-direction:column;gap:6px;margin-bottom:16px;font-weight:600}
+.ae-app input,.ae-app select,.ae-app textarea{min-height:46px;padding:8px 12px;border:1px solid #888;border-radius:9px;background:#fff;color:var(--ae-tinta);font:500 17px Inter,system-ui,sans-serif}
+.ae-app :focus-visible{outline:3px solid #1A73E8;outline-offset:2px}
+.ae-app .ae-opcoes{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.ae-app .ae-opcoes button{min-height:58px;border:2px solid var(--ae-linha);text-align:left}
+.ae-app .ae-opcoes button[aria-pressed="true"]{border-color:var(--ae-verde);background:var(--ae-verde);color:#fff}
+.ae-app table{width:100%;border-collapse:collapse}
+.ae-app th,.ae-app td{padding:10px 8px;border-bottom:1px solid #DDD;text-align:left}
+.ae-app .ae-num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ae-app .ae-dica{color:var(--ae-suave);font-size:14px}
+@media(max-width:800px){.ae-cab{flex-wrap:wrap;gap:8px;padding:10px 14px}.ae-passos{gap:14px}.ae-corpo{padding:16px 14px}.ae-pe{flex-wrap:wrap;padding:10px 14px}}
+
+/* PROVA de visual parecido com o Frente de Caixa do Bling. Entra depois de base/visual.css; o núcleo não muda. */
+.ae-app{--ae-verde:#2E7D43;--bl:#3A8449;--ae-tinta:#3D4754;--ae-suave:#5B6673;--ae-linha:#CDD3DA;--ae-fundo:#F0F2F5;display:grid;grid-template:58px 60px minmax(0,1fr) auto 76px/minmax(0,48fr) minmax(0,52fr);border-radius:6px;overflow:hidden;box-shadow:0 1px 4px #0002}
+/* barra verde "Venda" */
+.ae-app[data-tipo="orcamento"]::before{content:"Orçamento"}
+.ae-app::before{content:"Venda";grid-area:1/1/2/-1;padding-left:20px;background:var(--bl);color:#fff;font:700 24px/58px Inter,system-ui,sans-serif}
+.ae-cab,.ae-resumo{display:contents}
+.ae-resumo span{grid-area:1/2;align-self:center;justify-self:end;max-width:100%;padding-right:20px;color:#fff;font-weight:700}
+.ae-resumo strong{grid-area:5/2;color:var(--ae-tinta);z-index:1;align-self:center;justify-self:end;padding-right:20px;font-size:34px;font-weight:800;pointer-events:none}
+.ae-resumo strong::before{content:"Total ";font-size:18px;font-weight:500}
+/* abas em seta */
+.ae-passos{grid-area:2/1;z-index:1;align-self:center;gap:0;padding:0 14px}
+.ae-passos li{flex:1;margin-left:-10px;padding:9px 6px 9px 20px;border:0;background:#D3D8DF;color:var(--ae-tinta);opacity:1;font-size:15px;font-weight:700;text-align:center;clip-path:polygon(0 0,calc(100% - 13px) 0,100% 50%,calc(100% - 13px) 100%,0 100%,13px 50%)}
+.ae-passos li:first-child{margin-left:0;clip-path:polygon(0 0,calc(100% - 13px) 0,100% 50%,calc(100% - 13px) 100%,0 100%)}
+.ae-passos li:last-child{clip-path:polygon(0 0,100% 0,100% 100%,0 100%,13px 50%)}
+.ae-passos li.ae-feito{opacity:1}
+.ae-passos li[aria-current]{background:var(--bl);color:#fff}
+/* corpo: campos à esquerda, produtos à direita */
+.ae-corpo{grid-area:2/1/4/-1;padding:0}
+.ae-corpo>*{max-width:none}
+.ae-corpo>:not(.ae-duas){padding:68px 20px 20px}
+.ae-duas{display:grid;grid-template-columns:minmax(0,48fr) minmax(0,52fr);height:100%}
+.ae-esq{overflow:auto;margin-top:60px;padding:6px 20px 20px}
+.ae-dir{overflow:auto;border-left:1px solid #E1E5EA;padding:8px 14px}
+.ae-aviso{grid-area:4/1/5/-1}
+/* rodapé */
+.ae-pe{grid-area:5/1/6/-1;padding:0 20px;border-color:#E1E5EA}
+.ae-pe .ae-espaco,.ae-pe button{order:3}
+.ae-pe #ae-limpar{order:0}.ae-pe #ae-avancar{order:2;min-width:220px}.ae-pe .ae-espaco{display:none}
+.ae-pe button:not([id]){order:1}.ae-pe button:first-child{order:3;border-color:transparent;background:none;text-decoration:underline}
+/* campos e botões */
+.ae-app h2{font-size:19px}
+.ae-app section{margin-bottom:22px}
+.ae-app button{min-height:42px;border-color:var(--bl);border-radius:7px;color:var(--ae-verde);font-size:15px}
+.ae-app button.ae-ok{border-color:var(--bl);background:var(--bl);color:#fff}
+.ae-app .ae-campo{font-size:14px}
+.ae-app input,.ae-app select,.ae-app textarea{min-height:42px;border-color:#B9C1CA;border-radius:7px}
+.ae-app .ae-opcoes button{min-height:62px;border:1px solid var(--ae-linha);color:var(--ae-tinta);box-shadow:0 1px 3px #0001}
+.ae-app .ae-opcoes button[aria-pressed="true"]{border-color:var(--ae-verde);background:var(--ae-verde);color:#fff}
+.ae-app th{font-size:15px}.ae-app td{font-size:15px;border-color:#E1E5EA}
+.ae-valor{display:flex;flex-direction:column;gap:6px;min-width:0}
+.ae-valor span{font-size:14px;font-weight:600}
+.ae-valor strong{padding:7px 12px;border:1px solid var(--ae-linha);border-radius:7px;background:var(--ae-fundo);font-size:21px;font-weight:800}
+@media(max-width:800px){.ae-app{display:flex}.ae-app::before{flex:none}.ae-resumo span{display:none}.ae-resumo strong{order:3;align-self:flex-end;padding:6px 14px}.ae-passos{align-self:stretch;padding:10px 14px;order:0}.ae-corpo{order:1}.ae-aviso{order:2}.ae-pe{order:4;padding:10px 14px}.ae-duas{grid-template-columns:minmax(0,1fr);height:auto}.ae-esq{margin:0}.ae-dir{border:0}.ae-corpo>:not(.ae-duas){padding:16px}}
+
+.ae-vazio{margin:0;padding:22vh 16px 0;color:var(--ae-suave);text-align:center}
