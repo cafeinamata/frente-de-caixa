@@ -2146,7 +2146,7 @@ button:hover:not(:disabled){background:#F1F2F3}button:disabled{opacity:.5;cursor
 .aba{border-color:#6A6F74;border-top:0;border-radius:0 0 6px 6px;background:#3A3E42;box-shadow:inset 0 -4px 0 #D8131A;color:#fff}.aba:hover:not(:disabled){background:#4A4F54}
 .fundo{position:fixed;inset:0;z-index:99993;background:rgba(20,22,24,.6)}
 .painel{position:fixed;inset:24px max(24px,calc(50vw - 640px));z-index:99994;display:grid;grid-template:auto auto minmax(0,1fr)/minmax(0,1fr) 380px;border-radius:8px;overflow:hidden;background:#fff}
-header{grid-column:1/-1;display:flex;align-items:center;gap:20px;padding:0 16px 0 20px;background:#232527;color:#fff}
+header{grid-column:1/-1;min-height:60px;display:flex;align-items:center;gap:20px;padding:0 16px 0 20px;background:#232527;color:#fff}
 h2,h3{margin:0;font:600 21px/1.2 "AE Poppins",Inter,sans-serif}h3{font-size:18px}
 header h2{flex:1}
 header .x{border-color:#6A6F74;background:none;color:#fff}header .x:hover{background:#3A3E42}
