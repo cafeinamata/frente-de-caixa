@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.15
+// @version      4.0.0-beta.16
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -1072,6 +1072,8 @@
   }
 
   // ---------- desenho ----------
+  // no computador do caixa a impressora é a térmica: a folha A4 da proposta não sai ali
+  const noCaixa = () => { try { return localStorage.getItem('ae-vigia-ligado') === '1' || localStorage.getItem('ae-pdv-perfil') === 'caixa'; } catch (e) { return false; } };
   let onde = null, redesenhar = () => {}, volta = 0; // volta: depois de imprimir, a tela vai sozinha para o próximo cliente
 
   function resumo(v, app) {
@@ -1097,11 +1099,14 @@
       campo('validadeDias', 'Validade em dias', { inputMode: 'numeric', maxLength: 3 }),
       campo('pagamentoTexto', 'Pagamento combinado (opcional)', { maxLength: 120, placeholder: 'Ex.: Pix ou 3x no cartão' }),
       campo('observacao', 'Observação para o cliente (opcional)', { tag: 'textarea', rows: 3, maxLength: 500 }),
-      el('p', { class: 'ae-dica' }, 'Ainda não está salvo. Ao salvar, a proposta vai para o Bling de verdade e a tela pergunta se é para imprimir. Não passa no caixa e não emite nota.'));
+      el('p', { class: 'ae-dica' }, 'Ainda não está salvo. Ao salvar, a proposta vai para o Bling de verdade' + (noCaixa() ? '' : ' e a tela pergunta se é para imprimir') + '. Não passa no caixa e não emite nota.'));
   }
 
   function pergunta(v, app, bling) {
     const p = v.proposta;
+    if (noCaixa()) return el('section', { class: 'tp-pronta', id: 'tp-pronta', role: 'status' }, el('h2', {}, 'Proposta ' + p.numero + ' salva no Bling'),
+      el('p', {}, 'O computador do caixa não imprime orçamento. Para imprimir, abra a proposta no Bling em um balcão.'),
+      el('div', { class: 'tp-botoes' }, el('button', { type: 'button', id: 'tp-proximo', class: 'ae-ok', onclick: () => app.avancar() }, 'Próximo cliente')));
     const mandar = async () => {
       app.avisar(''); clearTimeout(volta);
       try { await bling.imprimirProposta(p); p.impressa = true; app.mudou(); redesenhar(); foco();
@@ -1960,7 +1965,7 @@ AE.secao = '';
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.15', el = AE.el;
+  const VERSAO = '4.0.0-beta.16', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
