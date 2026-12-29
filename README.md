@@ -1,4 +1,4 @@
-# Frente de Caixa América: beta 4.0.0-beta.14
+# Frente de Caixa América: beta 4.0.0-beta.15
 
 Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 
@@ -8,7 +8,7 @@ Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 
 ## Instalar ou atualizar (em cada computador)
 1. No Chrome da loja, que já tem o Tampermonkey, abra [este link de instalação](https://github.com/cafeinamata/frente-de-caixa/raw/claude/project-thread-3koygc/frente-de-caixa-beta.user.js).
-2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.14, e clique em **Instalar** (ou **Atualizar**, se já tiver um beta anterior).
+2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.15, e clique em **Instalar** (ou **Atualizar**, se já tiver um beta anterior).
    - Se a página não abrir: abra `frente-de-caixa-beta.user.js` aqui no GitHub e clique em **Copy raw file**. No ícone do Tampermonkey > **Painel**, clique no **+** ou, se já existir, no nome do **BETA** (não abra o 3.0.3). Apague tudo, cole e salve com Ctrl+S.
 3. Abra ou recarregue o Frente de Caixa do Bling. No alto, à direita, aparece um botão amarelo **BETA**, com as duas opções dentro.
 
@@ -40,6 +40,10 @@ Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 ## O que mudou no beta 7
 - As buscas de vendedor, cliente e produto, o preço, o estoque e as formas de pagamento vêm do Bling. É só leitura: nada é gravado.
 - Em janela pequena, o botão "Fechar o teste" fica à esquerda, longe da aba "Vendas do dia".
+
+## O que mudou no beta 15
+- Quando a NFC-e é autorizada, a tela volta sozinha para o início, pronta para o próximo cliente. Se houver algum aviso para ler, ela espera o clique em Próximo cliente.
+- Depois de imprimir a proposta, a tela também volta ao início, 15 segundos depois. Nesse tempo dá para imprimir de novo.
 
 ## O que mudou no beta 14
 - Depois de enviar o pedido, a tela pergunta se é para **gerar a NFC-e**. No sim, ela finaliza a venda no Bling e emite a nota, que o Vigia NFC-e imprime no caixa. No não, o pedido fica em aberto na lista do caixa, como antes.

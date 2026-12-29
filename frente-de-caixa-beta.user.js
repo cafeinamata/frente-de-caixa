@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.14
+// @version      4.0.0-beta.15
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -828,6 +828,7 @@
       gerando = false; Object.assign(p, n);
       if (app.venda === venda) app.mudou();
       redesenhar();
+      if (app.venda === venda && p.nota === 'pronta' && !p.obs && !p.alerta) app.avancar(); // deu tudo certo: volta sozinha para o início
     }
     const titulo = { '': 'Pedido ' + p.numero + ' enviado para o caixa', gerando: 'Gerando a NFC-e…', pronta: 'NFC-e autorizada', existe: 'O pedido já tem NFC-e', erro: 'A NFC-e não saiu', duvida: 'Não sei se a NFC-e saiu' }[p.nota];
     const texto = { '': 'Quer gerar a NFC-e agora? Ao gerar, a venda é finalizada no Bling e a nota sai na impressora do caixa.', gerando: 'Não feche a página.',
@@ -988,7 +989,7 @@
 
   async function concluir(venda, bling) {
     if (venda.pedido && gerando) return { ok: false, msg: 'Espere o Bling terminar a nota.' };
-    if (venda.pedido) return { ok: true, numero: venda.pedido.numero, msg: venda.pedido.nota === 'pronta' ? 'NFC-e do pedido ' + venda.pedido.numero + ' autorizada.' : textoEnviado(venda.pedido) };
+    if (venda.pedido) return { ok: true, numero: venda.pedido.numero, msg: venda.pedido.nota === 'pronta' ? 'NFC-e do pedido ' + venda.pedido.numero + ' autorizada. O caixa imprime a nota.' : textoEnviado(venda.pedido) };
     if (validar(venda).length) return { ok: false, msg: validar(venda)[0].msg, ajuda: 'pagamento' };
     if (duvida && bling.procurarPedido) { // a tentativa anterior ficou no ar: primeiro procura, não grava por cima
       const mesma = duvida === impressao(venda);
@@ -1071,7 +1072,7 @@
   }
 
   // ---------- desenho ----------
-  let onde = null, redesenhar = () => {};
+  let onde = null, redesenhar = () => {}, volta = 0; // volta: depois de imprimir, a tela vai sozinha para o próximo cliente
 
   function resumo(v, app) {
     const t = AE.totais(v);
@@ -1102,12 +1103,13 @@
   function pergunta(v, app, bling) {
     const p = v.proposta;
     const mandar = async () => {
-      app.avisar('');
-      try { await bling.imprimirProposta(p); p.impressa = true; app.mudou(); redesenhar(); foco(); } catch (e) { app.avisar((e && e.message) || 'Não consegui abrir a impressão. Tente de novo.'); }
+      app.avisar(''); clearTimeout(volta);
+      try { await bling.imprimirProposta(p); p.impressa = true; app.mudou(); redesenhar(); foco();
+        volta = setTimeout(() => { if (onde && app.venda === v && salva(v)) app.avancar(); }, AE.proposta.voltaMs); } catch (e) { app.avisar((e && e.message) || 'Não consegui abrir a impressão. Tente de novo.'); }
     };
     return el('section', { class: 'tp-pronta', id: 'tp-pronta', role: 'status' },
       el('h2', {}, 'Proposta ' + p.numero + ' salva no Bling'),
-      el('p', {}, p.impressa ? 'A folha foi para a janela de impressão. Se não saiu, imprima de novo.' : 'Deseja imprimir para o cliente?'),
+      el('p', {}, p.impressa ? 'A folha foi para a janela de impressão. Se não saiu, imprima de novo. A tela volta ao início sozinha em instantes.' : 'Deseja imprimir para o cliente?'),
       el('div', { class: 'tp-botoes' },
         el('button', { type: 'button', id: 'tp-imprimir', class: p.impressa ? '' : 'ae-ok', onclick: mandar }, p.impressa ? 'Imprimir de novo' : 'Sim, imprimir'),
         el('button', { type: 'button', id: 'tp-proximo', class: p.impressa ? 'ae-ok' : '', onclick: () => app.novaVenda() }, p.impressa ? 'Próximo cliente' : 'Não, próximo cliente')));
@@ -1133,7 +1135,7 @@
       if (v.itens.some((i) => !(i.preco > 0) || !(i.qtd > 0)) || AE.totais(v).total <= 0) return [{ msg: 'Há produto sem preço ou sem quantidade, ou o desconto zerou o total. Arrume em Produtos.', ajuda: 'orcamento-mudar' }];
       return [];
     },
-    desmontar() { onde = null; },
+    desmontar() { onde = null; clearTimeout(volta); },
     async concluir(v, bling, app) {
       const p = v.proposta;
       if (salva(v)) return { ok: true, msg: 'Proposta ' + p.numero + ' salva no Bling.' };
@@ -1144,7 +1146,7 @@
       return { ok: true, ficar: true, numero: feito.numero };
     },
   });
-  AE.proposta = { texto, whats, validoAte };
+  AE.proposta = { texto, whats, validoAte, voltaMs: 15000 };
 })();
 
 AE.secao = 'inicio';
@@ -1958,7 +1960,7 @@ AE.secao = '';
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.14', el = AE.el;
+  const VERSAO = '4.0.0-beta.15', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
