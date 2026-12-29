@@ -1,4 +1,4 @@
-# Frente de Caixa América: beta 4.0.0-beta.11
+# Frente de Caixa América: beta 4.0.0-beta.12
 
 Telas novas do balcão para **experimentar**. Vendedor, cliente, produto, preço e estoque são os de verdade, só para consulta.
 
@@ -7,7 +7,7 @@ Telas novas do balcão para **experimentar**. Vendedor, cliente, produto, preço
 
 ## Instalar ou atualizar (em cada computador)
 1. No Chrome da loja, que já tem o Tampermonkey, abra [este link de instalação](https://github.com/cafeinamata/frente-de-caixa/raw/claude/project-thread-3koygc/frente-de-caixa-beta.user.js).
-2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.11, e clique em **Instalar** (ou **Atualizar**, se já tiver um beta anterior).
+2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.12, e clique em **Instalar** (ou **Atualizar**, se já tiver um beta anterior).
    - Se a página não abrir: abra `frente-de-caixa-beta.user.js` aqui no GitHub e clique em **Copy raw file**. No ícone do Tampermonkey > **Painel**, clique no **+** ou, se já existir, no nome do **BETA** (não abra o 3.0.3). Apague tudo, cole e salve com Ctrl+S.
 3. Abra ou recarregue o Frente de Caixa do Bling. No alto, à direita, aparece um botão amarelo **BETA**, com as duas opções dentro.
 
@@ -40,6 +40,9 @@ Telas novas do balcão para **experimentar**. Vendedor, cliente, produto, preço
 ## O que mudou no beta 7
 - As buscas de vendedor, cliente e produto, o preço, o estoque e as formas de pagamento vêm do Bling. É só leitura: nada é gravado.
 - Em janela pequena, o botão "Fechar o teste" fica à esquerda, longe da aba "Vendas do dia".
+
+## O que mudou no beta 12
+- Dá para trocar de tela clicando nas fases do alto (Início, Produtos, Pagamento ou Orçamento). Para avançar, a tela confere o que falta, igual ao botão de baixo.
 
 ## O que mudou no beta 11
 - **A proposta agora é gravada de verdade** em Vendas > Propostas comerciais, e a impressão usa a folha de proposta do próprio Bling. A venda continua de mentira.

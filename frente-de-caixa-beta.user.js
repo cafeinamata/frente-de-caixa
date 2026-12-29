@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.11
+// @version      4.0.0-beta.12
 // @description  Telas novas do balcão para experimentar: buscam vendedor, cliente e produto de verdade. A proposta comercial é salva de verdade; a venda não é gravada, não chega ao caixa e não emite nota. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -93,7 +93,7 @@
       const t = totais(venda), lista = passos(), n = lista.indexOf(atual), tela = telas[atual];
       caixa.dataset.tipo = venda.tipo;
       cab.replaceChildren(
-        el('ol', { class: 'ae-passos' }, lista.map((id, i) => el('li', { 'aria-current': i === n ? 'step' : null, class: i < n ? 'ae-feito' : '' }, (telas[id] || {}).titulo || id))),
+        el('ol', { class: 'ae-passos' }, lista.map((id, i) => el('li', { 'aria-current': i === n ? 'step' : null, class: i < n ? 'ae-feito' : '' }, el('button', { type: 'button', disabled: ocupado, onclick: () => irAte(id) }, (telas[id] || {}).titulo || id)))),
         el('div', { class: 'ae-resumo' }, el('span', {}, [venda.vendedor && venda.vendedor.nome, venda.cliente && venda.cliente.nome].filter(Boolean).join(' · ')), el('strong', {}, reais(t.total))));
       const rotulo = tela && tela.rotulo ? tela.rotulo(venda) : 'Continuar';
       pe.replaceChildren(...[
@@ -111,6 +111,14 @@
       if (telas[id]) telas[id].montar(corpo, venda, bling, app); else corpo.append(el('p', {}, 'Tela "' + id + '" ainda não entregue.'));
       guardar(); pintar(); corpo.scrollTop = 0;
       if (!corpo.contains(document.activeElement)) corpo.focus();
+    }
+    // clique nas fases do alto: para trás vai direto; para a frente confere cada tela no caminho e para no primeiro problema
+    function irAte(id) {
+      const lista = passos(), de = lista.indexOf(atual), para = lista.indexOf(id);
+      if (ocupado || para < 0 || para === de) return;
+      if (raiz.AE.fecharAjuda) raiz.AE.fecharAjuda();
+      app.avisar('');
+      if (para < de || lista.slice(de, para).every(conferir)) irPara(id);
     }
     function voltar() { const i = passos().indexOf(atual); if (i > 0) irPara(passos()[i - 1]); }
     // devolve true se a tela está certa; senão mostra o primeiro problema
@@ -1757,7 +1765,7 @@ AE.secao = '';
 // As buscas e a proposta são reais; gravar o pedido de venda ainda é de mentira (AE.falso).
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.11', el = AE.el;
+  const VERSAO = '4.0.0-beta.12', el = AE.el;
   let n = 0;
   const fingir = (lista) => (v) => new Promise((ok) => setTimeout(() => { lista.push(JSON.parse(JSON.stringify(v))); ok({ numero: 'TESTE-' + (++n) }); }, 150));
   AE.ponte({ salvarPedido: fingir(AE.falso.pedidos) });
@@ -1998,6 +2006,11 @@ AE.secao = '';
 
 
 .am .ae-passos li{position:relative;overflow:hidden;background:var(--am-prata);color:#3D4247;font:600 15px/1.45 var(--am-titulo)}
+.ae-app.am .ae-passos li button,.ae-app.am .ae-passos li button:hover:not(:disabled),.ae-app.am .ae-passos li button:disabled{opacity:1;min-height:0;padding:0;border:0;border-radius:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.ae-app.am .ae-passos li button::before{content:"";position:absolute;inset:0}
+.ae-app.am .ae-passos li[aria-current] button{cursor:default}
+.ae-app.am .ae-passos li:not([aria-current]):hover{filter:brightness(.92)}.ae-app.am .ae-passos li.ae-feito:hover{background:#3B3F43;filter:none}
+.ae-app.am .ae-passos li button:focus-visible{outline:none;text-decoration:underline;text-underline-offset:4px}
 .am .ae-passos li.ae-feito{background:var(--am-preto);color:#fff}
 .am .ae-passos li.ae-feito::after{content:"✓";margin-left:7px;color:var(--am-luz)}
 .am .ae-passos li[aria-current]{background:var(--am-vermelho);color:#fff}
