@@ -236,7 +236,7 @@
     const lista = el('ul', { id: id + '-lista', class: 't1-lista', role: 'listbox', 'aria-label': rotulo, hidden: true });
     const dica = el('p', { class: 'ae-dica t1-dica', role: 'status' });
     const inp = el('input', {
-      id, type: 'text', class: 't1-entrada', autocomplete: 'off', spellcheck: false, placeholder: exemplo, role: 'combobox',
+      id, type: 'text', class: 't1-entrada', autocomplete: 'one-time-code' /* com 'off' o Chrome cobre a lista com os endereços salvos */, spellcheck: false, placeholder: exemplo, role: 'combobox',
       'aria-label': rotulo, 'aria-expanded': 'false', 'aria-controls': id + '-lista', 'aria-autocomplete': 'list',
       oninput: () => agendar(CFG.esperaBusca), onkeydown: tecla,
     });
@@ -320,7 +320,7 @@
       vazio: 'Nenhum vendedor com esse nome no Bling.', buscar: (t) => bling.buscarVendedores(t), aoEscolher: escolherVendedor,
     });
     const buscaCli = campoBusca({
-      id: 't1-busca-cliente', rotulo: 'Buscar cliente', exemplo: 'Nome, CPF ou CNPJ',
+      id: 't1-busca-cliente', rotulo: 'Buscar cliente', exemplo: 'Nome, ou CPF/CNPJ completo',
       vazio: 'Não achei esse cliente. Confira o que digitou ou marque Consumidor.', buscar: (t) => bling.buscarClientes(t), detalhe: detalheCli,
       aoEscolher(c) { venda.cliente = { tipo: 'cadastrado', id: c.id, nome: c.nome, documento: c.documento || '', telefone: c.telefone || '' }; mudou(); focarContinuar(); },
     });

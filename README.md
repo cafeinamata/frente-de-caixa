@@ -44,6 +44,7 @@ Telas novas do balcão para **experimentar**. Vendedor, cliente, produto, preço
 
 ## O que mudou no beta 9
 - A tela nova ocupa a página inteira, para trabalhar em F11: a barra de cima e a lista de pedidos do Bling somem enquanto ela está aberta.
+- A sugestão de endereço do Chrome não deve mais cobrir a lista de clientes. A busca por CPF ou CNPJ pede o número completo.
 
 ## O que mudou no beta 8
 - A venda já começa com **Consumidor** marcado. Para identificar o cliente, clique em **Identificar cliente**.
