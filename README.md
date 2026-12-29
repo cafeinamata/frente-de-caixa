@@ -1,32 +1,32 @@
-# Frente de Caixa América: beta 4.0.0-beta.12
+# Frente de Caixa América: beta 4.0.0-beta.13
 
-Telas novas do balcão para **experimentar**. Vendedor, cliente, produto, preço e estoque são os de verdade, só para consulta.
+Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 
-- **Não grava nada no Bling, não chega ao caixa e não emite nota.** No fim aparece "TESTE: esta venda não vale".
-- Funciona **ao lado** do script 3.0.3, que continua ligado e igual. As vendas de verdade seguem por ele.
+- **O pedido é gravado no Bling e aparece na lista em aberto do caixa.** A proposta também é gravada. A tela não finaliza a venda, não recebe e não emite nota: isso continua no caixa.
+- Pedido de treino precisa ser excluído depois no Bling. O nome do script ainda diz "só teste, não grava" para atualizar por cima da versão antiga em vez de criar outra.
+- Funciona **ao lado** do script 3.0.3, que continua ligado e igual. Dá para vender por ele a qualquer momento.
 
 ## Instalar ou atualizar (em cada computador)
 1. No Chrome da loja, que já tem o Tampermonkey, abra [este link de instalação](https://github.com/cafeinamata/frente-de-caixa/raw/claude/project-thread-3koygc/frente-de-caixa-beta.user.js).
-2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.12, e clique em **Instalar** (ou **Atualizar**, se já tiver um beta anterior).
+2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.13, e clique em **Instalar** (ou **Atualizar**, se já tiver um beta anterior).
    - Se a página não abrir: abra `frente-de-caixa-beta.user.js` aqui no GitHub e clique em **Copy raw file**. No ícone do Tampermonkey > **Painel**, clique no **+** ou, se já existir, no nome do **BETA** (não abra o 3.0.3). Apague tudo, cole e salve com Ctrl+S.
 3. Abra ou recarregue o Frente de Caixa do Bling. No alto, à direita, aparece um botão amarelo **BETA**, com as duas opções dentro.
 
 ## Usar
-- **Testar a tela nova (não vale venda)**: abre as telas novas. A faixa amarela avisa que é teste. **Fechar o teste** volta ao Bling.
+- **Abrir a tela nova**: abre as telas novas. A faixa amarela lembra que a venda vale. **Fechar a tela nova** volta ao Bling.
 - Vendedor, cliente e produto: digite como no Bling. O nome do produto aparece primeiro; preço e estoque chegam logo depois.
-- Para o desconto acima de 10%, cadastre uma senha **inventada só para o teste**. A senha verdadeira será cadastrada na versão final.
+- Para o desconto acima de 10%, o gerente cadastra uma senha neste computador.
 - **Raio-X com passo a passo**: abre uma lista pequena que marca sozinha o que já está na tela e destaca o próximo campo. O botão **Baixar raio-X** só libera quando tudo estiver marcado. O arquivo leva só nomes e formato dos campos, sem valores nem dados de clientes. Faça em venda nova, sem vendedor, e em proposta nova; não envie, não finalize e não salve. Não publique o arquivo aqui: mande na conversa.
 
 ## Tirar o beta e ficar só com o 3.0.3
 Ícone do Tampermonkey > **Painel** > desligue a chave do **BETA** (ou clique na lixeira) e recarregue o Bling. O 3.0.3 não foi alterado, então não precisa reinstalar nada.
 
 ## O que ainda não funciona
-- Gravar pedido de venda. O fim da venda continua de mentira.
 - A conferência da forma de pagamento no caixa não está neste beta: ela mexe no botão "Finalizar venda" de verdade e será testada à parte.
 - O beta 1 já abriu na página real do Bling e fez uma venda de exemplo. Orçamento, senha do gerente, pagamento dividido e leitor de código só foram testados em simulação.
 
 ## O que mudou no beta 2
-- A venda termina com "TESTE: não vale". A proposta não: ela fica salva no Bling.
+- A venda termina com "TESTE: não vale".
 - Os dois botões azuis viraram um botão só.
 - Saíram do arquivo o CNPJ, o endereço da loja e o nome do gerente.
 
@@ -40,6 +40,11 @@ Telas novas do balcão para **experimentar**. Vendedor, cliente, produto, preço
 ## O que mudou no beta 7
 - As buscas de vendedor, cliente e produto, o preço, o estoque e as formas de pagamento vêm do Bling. É só leitura: nada é gravado.
 - Em janela pequena, o botão "Fechar o teste" fica à esquerda, longe da aba "Vendas do dia".
+
+## O que mudou no beta 13
+- **A venda agora é enviada de verdade**: o pedido fica em aberto no Bling, na lista do caixa, com vendedor, cliente, produtos, desconto e forma de pagamento.
+- Se o Bling não confirmar, a tela procura o pedido antes de mandar outro, para não duplicar.
+- Vencimentos: débito no dia; dinheiro, Pix e crédito à vista no dia seguinte; crédito parcelado mês a mês; a prazo nos dias digitados. O valor em dinheiro e o troco vão na observação interna.
 
 ## O que mudou no beta 12
 - Dá para trocar de tela clicando nas fases do alto (Início, Produtos, Pagamento ou Orçamento). Para avançar, a tela confere o que falta, igual ao botão de baixo.
