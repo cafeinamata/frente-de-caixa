@@ -1,4 +1,4 @@
-# Frente de Caixa América: beta 4.0.0-beta.16
+# Frente de Caixa América: beta 4.0.0-beta.17
 
 Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 
@@ -8,12 +8,12 @@ Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 
 ## Instalar ou atualizar (em cada computador)
 1. No Chrome da loja, que já tem o Tampermonkey, abra [este link de instalação](https://github.com/cafeinamata/frente-de-caixa/raw/claude/project-thread-3koygc/frente-de-caixa-beta.user.js).
-2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.16, e clique em **Instalar** (ou **Atualizar**, se já tiver um beta anterior).
+2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.17, e clique em **Instalar** (ou **Atualizar**, se já tiver um beta anterior).
    - Se a página não abrir: abra `frente-de-caixa-beta.user.js` aqui no GitHub e clique em **Copy raw file**. No ícone do Tampermonkey > **Painel**, clique no **+** ou, se já existir, no nome do **BETA** (não abra o 3.0.3). Apague tudo, cole e salve com Ctrl+S.
 3. Abra ou recarregue o Frente de Caixa do Bling. No alto, à direita, aparece um botão amarelo **BETA**, com as duas opções dentro.
 
 ## Usar
-- **Abrir a tela nova**: abre as telas novas. A faixa amarela lembra que a venda vale. **Fechar a tela nova** volta ao Bling.
+- **Abrir a tela nova**: abre as telas novas. A venda vale de verdade. **Tela normal do Bling**, embaixo, volta ao Bling.
 - Vendedor, cliente e produto: digite como no Bling. O nome do produto aparece primeiro; preço e estoque chegam logo depois.
 - Para o desconto acima de 10%, o gerente cadastra uma senha neste computador.
 - **Raio-X com passo a passo**: abre uma lista pequena que marca sozinha o que já está na tela e destaca o próximo campo. O botão **Baixar raio-X** só libera quando tudo estiver marcado. O arquivo leva só nomes e formato dos campos, sem valores nem dados de clientes. Faça em venda nova, sem vendedor, e em proposta nova; não envie, não finalize e não salve. Não publique o arquivo aqui: mande na conversa.
@@ -40,6 +40,9 @@ Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 ## O que mudou no beta 7
 - As buscas de vendedor, cliente e produto, o preço, o estoque e as formas de pagamento vêm do Bling. É só leitura: nada é gravado.
 - Em janela pequena, o botão "Fechar o teste" fica à esquerda, longe da aba "Vendas do dia".
+
+## O que mudou no beta 17
+- A faixa amarela do alto saiu, e a tela nova ocupa a janela inteira. A versão aparece em letra pequena, embaixo. Para sair, use **Tela normal do Bling**.
 
 ## O que mudou no beta 16
 - No computador do caixa (onde o Vigia NFC-e está ligado) a proposta é salva, mas não é impressa, porque a impressora de lá é a térmica.

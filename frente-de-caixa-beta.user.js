@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.16
+// @version      4.0.0-beta.17
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -100,6 +100,7 @@
         el('button', { type: 'button', onclick: () => app.ajuda() }, 'Ajuda (F1)'),
         opcoes.telaNormal && el('button', { type: 'button', onclick: opcoes.telaNormal }, 'Tela normal do Bling'),
         (n > 0 || venda.vendedor || venda.itens.length > 0) && el('button', { type: 'button', id: 'ae-limpar', disabled: ocupado, onclick: limpar }, limpando ? 'Limpar mesmo?' : rotuloLimpar()),
+        opcoes.selo && el('span', { class: 'ae-selo' }, opcoes.selo),
         el('span', { class: 'ae-espaco' }),
         n > 0 && el('button', { type: 'button', disabled: ocupado, onclick: voltar }, 'Voltar'),
         el('button', { type: 'button', class: 'ae-ok', id: 'ae-avancar', disabled: ocupado, onclick: avancar }, ocupado ? 'Aguarde…' : rotulo)].filter(Boolean));
@@ -1965,7 +1966,7 @@ AE.secao = '';
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.16', el = AE.el;
+  const VERSAO = '4.0.0-beta.17', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
@@ -2340,29 +2341,30 @@ AE.secao = '';
 #ae-beta-menu[hidden]{display:none}
 #ae-beta-menu p{margin:0 0 10px;color:#1E1E1E;font:600 14px/20px Inter,system-ui,sans-serif}
 #ae-beta-menu button+button{margin-top:8px}
-#ae-beta-barra button:focus-visible,#ae-beta-faixa button:focus-visible{outline:3px solid #1E1E1E;outline-offset:2px}
-#ae-beta-barra button,#ae-beta-faixa button{width:auto;height:auto;margin:0;padding:8px 14px;border:0;border-radius:7px;background:#1A5FB4;color:#fff;font:700 14px/20px Inter,system-ui,sans-serif;text-transform:none;letter-spacing:normal;cursor:pointer}
+#ae-beta-barra button:focus-visible{outline:3px solid #1E1E1E;outline-offset:2px}
+#ae-beta-barra button{width:auto;height:auto;margin:0;padding:8px 14px;border:0;border-radius:7px;background:#1A5FB4;color:#fff;font:700 14px/20px Inter,system-ui,sans-serif;text-transform:none;letter-spacing:normal;cursor:pointer}
 #ae-beta-barra #ae-beta-menu button{display:block;width:100%}
-#ae-beta-faixa{position:fixed;left:0;right:0;top:0;z-index:99981;display:flex;gap:14px;align-items:center;justify-content:flex-start;height:44px;padding:0 14px;background:#FFD84A;color:#1E1E1E;font:600 14px/18px Inter,system-ui,sans-serif}
-#ae-beta-faixa button{flex:none;order:-1;padding:5px 12px;background:#1E1E1E}
-.ae-app{inset:44px 0 0 0;border-radius:0}
+.ae-app{inset:0;border-radius:0}
+.ae-selo{align-self:center;color:#6A6F74;font:500 13px/1 Inter,system-ui,sans-serif;white-space:nowrap}
+/* a aba "Vendas do dia" fica no alto à direita: o nome do cliente termina antes dela */
+@media(min-width:1001px){body:has(#ae-vendas) .am .ae-resumo span{padding-right:340px}}
+@media(max-width:1000px){.ae-selo{display:none}}
 body:has(.ae-app) #ae-pdv-barra{display:none!important}
 
 #ae-guia [hidden],#ae-guia-foco[hidden]{display:none!important}
 #ae-guia button{width:auto;height:auto;min-height:0;margin-top:0;margin-left:0;margin-bottom:0;text-transform:none;letter-spacing:normal;float:none}
 `; document.head.append(css);
-  const barra = el('div', { id: 'ae-beta-barra' }), faixa = el('div', { id: 'ae-beta-faixa', role: 'note' },
-    el('span', {}, 'BETA: a venda e a NFC-e daqui valem de verdade, e a proposta é salva no Bling. (beta ' + VERSAO.split('beta.')[1] + ')'), el('button', { type: 'button', onclick: fechar }, 'Fechar a tela nova'));
+  const barra = el('div', { id: 'ae-beta-barra' }), selo = 'beta ' + VERSAO.split('beta.')[1];
   function abrir() {
     if (document.querySelector('.ae-app')) return;
     const guia = document.getElementById('ae-guia'); if (guia) [...guia.querySelectorAll('button')].find((b) => b.textContent === 'Fechar').click();
     mostrarMenu(false); barra.hidden = true; AE.ajudaDesligada = false;
-    document.body.append(faixa); AE.iniciar(document.body, { telaNormal: fechar }); // página inteira: menu e pedidos do Bling voltam ao fechar
+    AE.iniciar(document.body, { telaNormal: fechar, selo }); // página inteira: menu e pedidos do Bling voltam ao fechar
   }
   function fechar() {
     if (AE.fecharAjuda) AE.fecharAjuda();
     document.querySelectorAll('.ae-app, .ae-foco').forEach((x) => x.remove());
-    faixa.remove(); barra.hidden = false; AE.ajudaDesligada = true;
+    barra.hidden = false; AE.ajudaDesligada = true;
   }
   // um botão só, discreto; as opções ficam dentro, para não disputar espaço com a tela do Bling
   const menu = el('div', { id: 'ae-beta-menu', hidden: true }, el('p', {}, 'A tela nova vale de verdade: o pedido vai para o caixa e a proposta é salva no Bling.'));
