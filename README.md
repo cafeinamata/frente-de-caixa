@@ -1,4 +1,4 @@
-# Frente de Caixa América: beta 4.0.0-beta.22
+# Frente de Caixa América: beta 4.0.0-beta.30
 
 Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 
@@ -8,7 +8,7 @@ Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 
 ## Instalar ou atualizar (em cada computador)
 1. No Chrome da loja, que já tem o Tampermonkey, abra [este link de instalação](https://github.com/cafeinamata/frente-de-caixa/raw/claude/project-thread-3koygc/frente-de-caixa-beta.user.js).
-2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.22, e clique em **Instalar** (ou **Atualizar**, se já tiver um beta anterior).
+2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.30, e clique em **Instalar** (ou **Atualizar**, se já tiver um beta anterior).
    - Se a página não abrir: abra `frente-de-caixa-beta.user.js` aqui no GitHub e clique em **Copy raw file**. No ícone do Tampermonkey > **Painel**, clique no **+** ou, se já existir, no nome do **BETA** (não abra o 3.0.3). Apague tudo, cole e salve com Ctrl+S.
 3. Abra ou recarregue o Frente de Caixa do Bling. No alto, à direita, aparece um botão amarelo **BETA**, com as duas opções dentro.
 
@@ -40,6 +40,17 @@ Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 ## O que mudou no beta 7
 - As buscas de vendedor, cliente e produto, o preço, o estoque e as formas de pagamento vêm do Bling. É só leitura: nada é gravado.
 - Em janela pequena, o botão "Fechar o teste" fica à esquerda, longe da aba "Vendas do dia".
+
+## O que mudou no beta 30
+
+Etapa 1 da proposta do balcão novo. O que é gravado no Bling não mudou: é igual ao beta 22.
+
+- **Tela nova.** Três lâmpadas no alto acendem conforme a venda anda. A lista de produtos, o total e o botão de seguir ficam sempre à direita, em todas as telas.
+- **Busca única.** Os resultados aparecem na própria tela, com código, marca, estoque, preço e a cor do fio, e os que têm estoque vêm primeiro. Substitui a janela da Pesquisa avançada. O leitor continua igual. Produto em falta ganha "Ver parecidos". Sem nada digitado, aparecem os vendidos há pouco neste balcão.
+- **Venda em espera.** Guarda até 5 vendas, só neste computador e só até o fim do dia. Ao continuar, confere os preços no Bling e avisa se algum mudou. Um envio que o Bling não confirmou não pode ir para a espera.
+- **Pagamento mais rápido.** Teclas 1, 2, 3 escolhem a forma, quantias prontas mostram o troco, e as parcelas aparecem com o valor de cada uma.
+- **Teclado.** F9 segue, F2 vai para a busca, F1 abre a ajuda.
+- **Mais segurança.** Depois de enviar, o cursor não fica mais em cima de "Gerar NFC-e": um Enter a mais, ou o leitor, não emite nota.
 
 ## O que mudou no beta 22
 - **Cadastrar cliente** direto na venda: quando a busca não acha o nome, abrem os campos nome, celular e CPF. Confere o CPF, avisa se já existe cadastro e só grava no Bling no clique em "Cadastrar e usar na venda". Só o nome é obrigatório.
