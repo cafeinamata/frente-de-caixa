@@ -330,7 +330,7 @@
     const cpf = campo('t1-novo-cpf', 'CPF', { inputMode: 'numeric', placeholder: '000.000.000-00', oninput: () => mascarar(cpf.i, mascaraCpf) });
     const dica = el('p', { class: 'ae-dica t1-dica', role: 'status' }), ja = el('div', { hidden: true });
     const bt = el('button', { type: 'button', id: 't1-novo-salvar', onclick: () => salvar() }, 'Cadastrar e usar na venda');
-    const no = el('div', { class: 't1-novo', hidden: true, role: 'group', 'aria-label': 'Cadastrar cliente novo' }, el('h3', {}, 'Cadastrar cliente novo'), nome.no, cel.no, cpf.no, dica, ja, bt);
+    const no = el('div', { class: 't1-novo', hidden: true, role: 'group', 'aria-label': 'Cadastrar cliente novo', oninput: () => { if (!salvando) { dizer(''); ja.hidden = true; } } }, el('h3', {}, 'Cadastrar cliente novo'), nome.no, cel.no, cpf.no, dica, ja, bt);
     function mascarar(i, f) { if (i.selectionStart === i.value.length) i.value = f(i.value); }
     function tecla(e) { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); const l = [nome.i, cel.i, cpf.i], n = l.indexOf(e.target); if (n < 2) l[n + 1].focus(); else salvar(); }
     function dizer(t, erro) { dica.textContent = t; dica.classList.toggle('t1-falhou', !!erro); }
@@ -2678,6 +2678,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 .ae-app .t1-novo input{width:100%;margin:0}
 .ae-app .t1-novo div{display:flex;flex-wrap:wrap;gap:8px}
 .ae-app .t1-novo p:empty{display:none}
+.ae-app #t1-novo-salvar{border-color:#232527;background:#232527;color:#fff}
 .ae-app .t1-marcado{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 14px;border:2px solid var(--ae-verde);border-radius:9px;background:#F1F8F3}
 .ae-app .t1-marcado b{display:block;font-size:17px;overflow-wrap:anywhere}
 .ae-app .t1-marcado button{flex:none}
