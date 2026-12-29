@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.17
+// @version      4.0.0-beta.18
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -816,7 +816,7 @@
   }
 
   // ---------- desenho ----------
-  // depois de enviado: pergunta da NFC-e. nota: '' (não pediu), 'gerando', 'pronta', 'existe' (já tinha), 'erro' (o Bling recusou), 'duvida' (não respondeu)
+  // depois de enviado: pergunta da NFC-e. nota: '' (não pediu), 'gerando', 'pronta', 'existe' (já tinha), 'ncm' (falta NCM em algum produto; nada foi finalizado), 'erro' (o Bling recusou), 'duvida' (não respondeu)
   let redesenhar = () => {};
   function perguntaNota(raiz, venda, bling, app) {
     const p = venda.pedido, dito = String(p.recado || '').replace(/<[^>]*>/g, '').trim(), motivo = dito && !/[.!?]$/.test(dito) ? dito + '.' : dito;
@@ -831,8 +831,22 @@
       redesenhar();
       if (app.venda === venda && p.nota === 'pronta' && !p.obs && !p.alerta) app.avancar(); // deu tudo certo: volta sozinha para o início
     }
-    const titulo = { '': 'Pedido ' + p.numero + ' enviado para o caixa', gerando: 'Gerando a NFC-e…', pronta: 'NFC-e autorizada', existe: 'O pedido já tem NFC-e', erro: 'A NFC-e não saiu', duvida: 'Não sei se a NFC-e saiu' }[p.nota];
+    // grava o NCM no cadastro de cada produto e só então pede a nota
+    async function corrigir() {
+      if (gerando) return;
+      const campos = [...raiz.querySelectorAll('.t3-ncm input')];
+      p.faltam.forEach((f, i) => { f.ncm = campos[i].value.replace(/\D/g, ''); });
+      const ruim = p.faltam.findIndex((f) => !/^\d{8}$/.test(f.ncm) || /^0+$/.test(f.ncm));
+      if (ruim >= 0) { app.avisar('O NCM tem 8 números. Confira: ' + p.faltam[ruim].nome + '.'); campos[ruim].focus(); return; }
+      gerando = true; p.nota = 'gerando'; app.avisar(''); app.mudou(); redesenhar();
+      try { while (p.faltam.length) { await bling.gravarNcm(p.faltam[0].id, p.faltam[0].ncm); p.faltam.shift(); } } catch (e) { p.nota = 'ncm'; p.recado = 'Não gravei o NCM de ' + p.faltam[0].nome + '. ' + ((e && e.message) || 'O Bling não respondeu.'); }
+      gerando = false;
+      if (p.nota === 'ncm') { if (app.venda === venda) app.mudou(); redesenhar(); return; }
+      p.recado = ''; await gerar();
+    }
+    const titulo = { '': 'Pedido ' + p.numero + ' enviado para o caixa', gerando: 'Gerando a NFC-e…', ncm: 'Falta o NCM para gerar a NFC-e', pronta: 'NFC-e autorizada', existe: 'O pedido já tem NFC-e', erro: 'A NFC-e não saiu', duvida: 'Não sei se a NFC-e saiu' }[p.nota];
     const texto = { '': 'Quer gerar a NFC-e agora? Ao gerar, a venda é finalizada no Bling e a nota sai na impressora do caixa.', gerando: 'Não feche a página.',
+      ncm: 'Sem o NCM a nota é recusada. Confira o número abaixo: ele fica gravado no cadastro do produto e vale para as próximas vendas. A venda ainda não foi finalizada.',
       pronta: (p.obs ? '' : 'O caixa imprime a nota do pedido ' + p.numero + ' sozinho. ') + 'Falta só receber do cliente.',
       existe: 'Não gerei outra. Veja com o caixa se ela foi autorizada e impressa.',
       erro: motivo + (p.finalizado ? ' A venda já foi finalizada: veja a nota em Vendas > NFC-e antes de tentar de novo.' : ' O pedido ' + p.numero + ' continua em aberto na lista do caixa.'),
@@ -841,8 +855,12 @@
     const botao = (t, f, ok) => el('button', { type: 'button', class: ok ? 'ae-ok' : '', onclick: f }, t);
     const tentar = !(p.nota === 'erro' && p.finalizado);
     raiz.append(el('div', { class: 't3 ae-duas' }, el('div', { class: 'ae-esq' }, el('section', { class: 'tp-pronta', id: 't3-nota', role: 'status' }, el('h2', {}, titulo),
-      p.alerta && el('p', {}, el('strong', {}, p.alerta)), p.obs && el('p', {}, el('strong', {}, p.obs)), el('p', {}, texto), el('p', {}, 'Total: ', el('strong', {}, total), ' · ' + formas),
-      !['gerando', 'pronta', 'existe'].includes(p.nota) && el('div', { class: 'tp-botoes' }, tentar && botao({ '': 'Gerar NFC-e', erro: 'Tentar de novo', duvida: 'Conferir' }[p.nota], gerar, true), !p.nota && botao('Não, o caixa resolve', () => app.avancar())))), tabela(venda)));
+      p.alerta && el('p', {}, el('strong', {}, p.alerta)), p.obs && el('p', {}, el('strong', {}, p.obs)), p.nota === 'ncm' && motivo && el('p', {}, el('strong', {}, motivo)), el('p', {}, texto),
+      p.nota === 'ncm' && el('div', { class: 't3-ncm' }, p.faltam.map((f, i) => el('label', {}, el('strong', {}, f.nome),
+        el('input', { type: 'text', id: 't3-ncm-' + i, inputMode: 'numeric', maxLength: 10, placeholder: '0000.00.00', autocomplete: 'off', value: f.ncm ? f.ncm.replace(/\D/g, '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3') : '', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); corrigir(); } } }),
+        el('span', {}, f.de || 'Não achei produto parecido com NCM. Digite os 8 números.')))),
+      el('p', {}, 'Total: ', el('strong', {}, total), ' · ' + formas),
+      !['gerando', 'pronta', 'existe'].includes(p.nota) && el('div', { class: 'tp-botoes' }, tentar && botao({ '': 'Gerar NFC-e', ncm: 'Gravar o NCM e gerar NFC-e', erro: 'Tentar de novo', duvida: 'Conferir' }[p.nota], p.nota === 'ncm' ? corrigir : gerar, true), (!p.nota || p.nota === 'ncm') && botao('Não, o caixa resolve', () => app.avancar())))), tabela(venda)));
     setTimeout(() => { const b = raiz.querySelector('#t3-nota .ae-ok'); if (b) b.focus(); }, 0);
   }
   const presa = (venda, limpar) => { const p = venda.pedido; return !p ? '' : p.nota === 'gerando' ? 'Espere o Bling terminar a nota.' : limpar ? '' : 'O pedido ' + p.numero + ' já está no Bling. Clique em Próximo cliente. Para mudar esta venda, peça ao caixa.'; };
@@ -1708,7 +1726,7 @@ AE.secao = '';
 // ---------- ligação real com o Bling: buscas, proposta e pedido ----------
 // Usa os mesmos endereços que a tela do Frente de Caixa usa quando alguém digita. Não toca na venda aberta nem nos campos da página.
 // Grava a proposta comercial e o pedido em aberto. Não finaliza venda, não recebe e não emite nota: isso é do caixa.
-// A exceção é gerarNota: finaliza e emite a NFC-e, só depois do clique em "Gerar NFC-e".
+// As exceções são gerarNota (finaliza e emite a NFC-e, só depois do clique em "Gerar NFC-e") e gravarNcm (preenche o NCM vazio de um produto, só depois do clique).
 (function () {
   'use strict';
   const LIMITE = 10000, GUARDAR = 60000; // preço e estoque valem por 1 minuto
@@ -1904,12 +1922,45 @@ AE.secao = '';
   const lerPedido = async (id) => (await chamar('GET', '/' + id, null, PDV)).data;
   const temNota = (g) => Number(g.notaFiscal && g.notaFiscal.id) > 0;
   const JA_TEM = { nota: 'existe' }, ESPERA_NOTA = 180000; // depois de um pedido de nota sem resposta, só pede outra após 3 minutos sem aparecer nenhuma
+  // NCM: sem ele o Bling cria a nota e a SEFAZ não aceita. Confere antes de finalizar; se não conseguir ler, segue como antes.
+  const PRODUTOS = RAIZ + '/produtos';
+  const lerProduto = async (id) => (await chamar('GET', '/' + id, null, PRODUTOS)).data || {};
+  const ncmDe = (d) => { const n = String((d.tributacao && d.tributacao.ncm) || '').replace(/\D/g, ''); return n.length === 8 && Number(n) ? n : ''; };
+  // sugere o NCM mais comum entre os produtos que começam com as mesmas palavras
+  async function sugerirNcm(id, nome) {
+    const palavras = nome.split(/\s+/).filter(Boolean);
+    for (const q of [3, 2]) { // uma palavra só engana: "LAMP" traz interruptor e parafuso
+      if (palavras.length < q) continue;
+      let l; try { l = await procurar('produtos', palavras.slice(0, q).join(' '), { apenasVenda: 'S' }); } catch (e) { return {}; }
+      const ns = (await Promise.all(l.filter((x) => String(x.id) !== String(id)).slice(0, 8).map((x) => lerProduto(x.id).then(ncmDe, () => '')))).filter(Boolean);
+      if (!ns.length) continue;
+      const conta = (n) => ns.filter((x) => x === n).length, ncm = ns.reduce((a, b) => (conta(b) > conta(a) ? b : a));
+      return { ncm, de: 'Sugestão: usado em ' + conta(ncm) + ' de ' + ns.length + ' produtos parecidos.' };
+    }
+    return {};
+  }
+  async function semNcm(itens) {
+    const l = [];
+    for (const i of itens) {
+      if (l.some((x) => x.id === i.idProduto)) continue;
+      let d; try { d = await lerProduto(i.idProduto); } catch (e) { continue; }
+      if (d.tributacao && !ncmDe(d)) l.push({ id: i.idProduto, nome: i.nome, ncm: '', de: '', ...(await sugerirNcm(i.idProduto, i.nome)) });
+    }
+    return l;
+  }
+  async function gravarNcm(id, ncm) {
+    const d = await lerProduto(id); if (ncmDe(d)) return; // alguém já preencheu: não troca
+    await chamar('PATCH', '/' + id, { tributacao: { ncm: ncm.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3') } }, PRODUTOS);
+    if (ncmDe(await lerProduto(id)) !== ncm) throw new Error('O Bling não guardou o número. Preencha no cadastro do produto.');
+  }
   async function gerarNota(v) {
     const id = v.pedido.id, incerto = { incerto: true };
     let g;
     try { g = await lerPedido(id); } catch (e) { throw falha('Não consegui ler o pedido. ' + e.message, v.pedido.pediu ? incerto : {}); }
     if (temNota(g)) return JA_TEM;
     if (v.pedido.pediu && Date.now() - v.pedido.pediu < ESPERA_NOTA) throw falha('Ainda não apareceu nota neste pedido. Espere uns 3 minutos.', incerto);
+    const faltam = v.pedido.pediu ? [] : await semNcm(v.itens);
+    if (faltam.length) return { nota: 'ncm', recado: '', faltam };
     if (Number(g.situacao && g.situacao.valor) === 0) {
       await lancarInicio(v); await lancarItens(v);
       const corpo = montarPedido(v), ps = g.parcelas || [];
@@ -1943,7 +1994,7 @@ AE.secao = '';
   }
 
   AE.ponte({
-    gerarNota, lancarInicio, lancarItens, lancarPagamento: async () => {}, salvarPedido, procurarPedido,
+    gerarNota, gravarNcm, lancarInicio, lancarItens, lancarPagamento: async () => {}, salvarPedido, procurarPedido,
     buscarVendedores: async (t) => (await procurar('vendedores', t)).map((v) => ({ id: v.id, nome: texto(v.value || v.label) })),
     buscarClientes: async (t) => (await procurar('contatos', t)).map((c) => ({ id: c.id, nome: texto(c.value || c.label), documento: texto(c.cnpj), telefone: '' })),
     // devolve logo os nomes; preço e estoque chegam em completar(), um produto por vez (o Bling não responde vários juntos)
@@ -1966,7 +2017,7 @@ AE.secao = '';
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.17', el = AE.el;
+  const VERSAO = '4.0.0-beta.18', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
@@ -2345,6 +2396,10 @@ AE.secao = '';
 #ae-beta-barra button{width:auto;height:auto;margin:0;padding:8px 14px;border:0;border-radius:7px;background:#1A5FB4;color:#fff;font:700 14px/20px Inter,system-ui,sans-serif;text-transform:none;letter-spacing:normal;cursor:pointer}
 #ae-beta-barra #ae-beta-menu button{display:block;width:100%}
 .ae-app{inset:0;border-radius:0}
+.t3-ncm{display:grid;gap:14px;margin:4px 0 14px}
+.t3-ncm label{display:grid;gap:5px}
+.ae-app .t3-ncm input{width:190px;height:46px;padding:0 12px;border:2px solid #1E1E1E;border-radius:6px;font:600 20px/1 Inter,system-ui,sans-serif}
+.t3-ncm span{color:#555;font-size:14px}
 .ae-selo{align-self:center;color:#6A6F74;font:500 13px/1 Inter,system-ui,sans-serif;white-space:nowrap}
 /* a aba "Vendas do dia" fica no alto à direita: o nome do cliente termina antes dela */
 @media(min-width:1001px){body:has(#ae-vendas) .am .ae-resumo span{padding-right:340px}}
