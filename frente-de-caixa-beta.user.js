@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.20
+// @version      4.0.0-beta.21
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -2006,6 +2006,37 @@ AE.secao = '';
     await chamar('PATCH', '/' + id, { tributacao: { ncm: ncm.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3') } }, PRODUTOS);
     if (ncmDe(await lerProduto(id)) !== ncm) throw new Error('O Bling não guardou o número. Preencha no cadastro do produto.');
   }
+  // "Imprimir no caixa": o recado vai por um produto inativo do Bling, que só serve para isso (formato no Vigia NFC-e, criarRecados).
+  // O balcão só escreve observacoes e o caixa só escreve descricaoComplementar. Nota, venda e estoque não mudam.
+  const RECADO = '', pausar = (ms) => new Promise((ok) => setTimeout(ok, ms)); // vazio = recurso desligado
+  const lerRecados = async () => { const d = await lerProduto(RECADO); return { pedidos: String(d.observacoes || '').match(/AE-[a-z0-9]{8}-\d+-\d+/g) || [], respostas: String(d.descricaoComplementar || '') }; };
+  const gravarRecados = (l) => chamar('PATCH', '/' + RECADO, { observacoes: l.slice(-10).join(' ') }, PRODUTOS);
+  async function imprimirNoCaixa(nota, dizer) {
+    const senha = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join(''), meu = 'AE-' + senha + '-' + nota.id + '-' + nota.numero;
+    const tirar = async () => { const l = (await lerRecados()).pedidos; if (l.includes(meu)) await gravarRecados(l.filter((x) => x !== meu)); };
+    const resposta = (r) => (r.respostas.match(new RegExp('AE-' + senha + '-([a-z]+)')) || [])[1];
+    let foi = false;
+    for (let i = 0; i < 3 && !foi; i++) { // outro balcão pode ter gravado no mesmo instante
+      await gravarRecados([...(await lerRecados()).pedidos.filter((x) => x !== meu), meu]); await pausar(400);
+      const r = await lerRecados(); foi = r.pedidos.includes(meu) || !!resposta(r);
+    }
+    if (!foi) throw new Error('O Bling não guardou o recado. Tente de novo.');
+    const ate = Date.now() + 25000; let r, tirou = false, limite = ate;
+    for (;;) {
+      await pausar(2000);
+      try { r = resposta(await lerRecados()); } catch (e) { r = r || ''; }
+      if (r === 'peguei' && limite === ate) { limite = Date.now() + 90000; dizer('O caixa recebeu e está imprimindo…'); }
+      if (['ok', 'confira', 'erro', 'fora'].includes(r)) break;
+      if (Date.now() < limite) continue;
+      if (r === 'peguei' || tirou) break;
+      try { await tirar(); } catch (e) { throw new Error('Perdi o contato com o Bling. Veja no caixa se a nota saiu.'); }
+      tirou = true; limite = Date.now() + 5000; // o caixa pode ter pego no último instante: olha mais uma vez
+    }
+    if (!tirou) tirar().catch(() => {});
+    if (r === 'ok') return 'Impressa no caixa.';
+    if (r === 'confira' || r === 'peguei') return 'O caixa recebeu. Confira lá se a nota saiu no papel.';
+    throw new Error(r === 'erro' ? 'O caixa recebeu, mas não conseguiu imprimir.' : 'O caixa não respondeu e a nota não foi impressa. Veja se o Vigia está ligado lá.');
+  }
   async function gerarNota(v) {
     const id = v.pedido.id, incerto = { incerto: true };
     let g;
@@ -2073,7 +2104,7 @@ AE.secao = '';
     // devolve logo os nomes; preço e estoque chegam em completar(), um produto por vez (o Bling não responde vários juntos)
     buscarProdutos: async (t) => (await procurar('produtos', t, { apenasVenda: 'S' })).map(produto),
     buscarMais,
-    salvarProposta, imprimirProposta,
+    salvarProposta, imprimirProposta, imprimirNoCaixa, temRecado: () => !!RECADO,
     listarPropostas: async (pagina) => ((await chamar('GET', '/list?pagina=' + pagina + '&limite=100')).data || []).map((x) => ({ ...x, nome: texto(x.nome) })),
     lerProposta: async (id) => {
       const d = (await chamar('GET', '/' + encodeURIComponent(id))).data;
@@ -2144,6 +2175,7 @@ button:hover:not(:disabled){background:#F1F2F3}button:disabled{opacity:.5;cursor
 .forte{border-color:#D8131A;background:#D8131A;color:#fff}.forte:hover:not(:disabled){background:#B70F15}
 .abas{position:fixed;top:0;right:190px;z-index:99985;display:flex;gap:6px}
 .aba{border-color:#6A6F74;border-top:0;border-radius:0 0 6px 6px;background:#3A3E42;box-shadow:inset 0 -4px 0 #D8131A;color:#fff}.aba:hover:not(:disabled){background:#4A4F54}
+.balao{position:fixed;top:52px;right:20px;z-index:99996;max-width:420px;margin:0;padding:12px 16px;border-radius:6px;background:#1F6B34;color:#fff;font-weight:600;cursor:pointer}.balao[data-tipo=erro]{background:#A50D13}
 .fundo{position:fixed;inset:0;z-index:99993;background:rgba(20,22,24,.6)}
 .painel{position:fixed;inset:24px max(24px,calc(50vw - 640px));z-index:99994;display:grid;grid-template:auto auto minmax(0,1fr)/minmax(0,1fr) 380px;border-radius:8px;overflow:hidden;background:#fff}
 header{grid-column:1/-1;min-height:60px;display:flex;align-items:center;gap:20px;padding:0 16px 0 20px;background:#232527;color:#fff}
@@ -2174,7 +2206,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 .item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:9px 0;border-top:1px solid #E6E8EA}.item small{grid-column:1/-1;color:#565B60;font-size:14px}
 .soma{display:flex;justify-content:space-between;padding-top:8px;border-top:2px solid #CDD0D3;font-size:18px;font-weight:700}
 .diz{margin:0;font-weight:600}.diz:empty{display:none}.diz[data-tipo=certo]{color:#1F6B34}.diz[data-tipo=erro],.diz[data-tipo=atencao]{color:#A50D13}
-.dir .forte{min-height:48px;font-size:17px}
+.dir .forte,.dir .caixa{min-height:48px;font-size:17px}
 @media(max-width:1000px){.painel{inset:8px;grid-template-columns:minmax(0,1fr) 300px}header{gap:10px}}`;
 
   const dois = (n) => String(n).padStart(2, '0');
@@ -2303,6 +2335,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
     if (imprimindo || (n && escolhida && n.id === escolhida.id && !ref.papel.querySelector('.forte'))) return;
     const v = modo === 'vendas';
     escolhida = n; clearTimeout(tNota); marcar(); dizer('');
+    ref.noCaixa.hidden = !v || !AE.bling.temRecado() || AE.noCaixa(); ref.noCaixa.disabled = true;
     ref.imprimir.disabled = true; ref.imprimir.textContent = v ? 'Imprimir de novo' : 'Imprimir proposta';
     ref.titulo.textContent = n ? (v ? 'Nota ' : 'Proposta ') + n.numero : v ? 'Cupom' : 'Proposta';
     ref.papel.replaceChildren(recado(n ? 'Abrindo…' : v ? 'Clique em uma venda para ver o cupom.' : 'Clique em uma proposta para ver os produtos.'));
@@ -2321,7 +2354,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
         if (!d.querySelector('#container') || (d.body.textContent || '').trim().length < 40) { falhou(); return; }
         prepararCupom(w); clearTimeout(prazo);
         ref.papel.querySelectorAll('.recado').forEach((r) => r.remove());
-        if (imprimivel(n)) ref.imprimir.disabled = false; else dizer('Nota ' + n.situacao.toLowerCase() + ': só para consulta.', 'atencao');
+        if (imprimivel(n)) { ref.imprimir.disabled = false; ref.noCaixa.disabled = mandando.has(n.id); if (mandando.has(n.id)) dizer(mandando.get(n.id)); } else dizer('Nota ' + n.situacao.toLowerCase() + ': só para consulta.', 'atencao');
       } catch (e) { falhou(); }
     };
     ref.papel.append(f); prepararCedo(f, CUPOM, prepararCupom);
@@ -2354,6 +2387,20 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
     imprimindo = false; ref.imprimir.disabled = !escolhida;
   }
 
+  // não prende a tela: dá para fechar ou ver outra nota enquanto o caixa imprime; a resposta aparece mesmo assim
+  const mandando = new Map(); // id da nota -> último texto
+  async function mandarAoCaixa() {
+    const n = escolhida; if (imprimindo || !n || mandando.has(n.id)) return;
+    const contar = (t, tipo, fim) => {
+      if (fim) mandando.delete(n.id); else mandando.set(n.id, t);
+      if (!painel.hidden && escolhida && escolhida.id === n.id) { dizer(t, tipo); ref.noCaixa.disabled = !fim; } else if (fim) balao('Nota ' + n.numero + ': ' + t, tipo);
+    };
+    contar('Mandando a nota ' + n.numero + ' para o caixa…');
+    try { contar(await AE.bling.imprimirNoCaixa(n, (t) => contar(t)), 'certo', true); } catch (e) { contar((e && e.message) || 'O Bling não respondeu.', 'erro', true); }
+  }
+  let tBalao = 0;
+  function balao(t, tipo) { ref.balao.textContent = t; ref.balao.dataset.tipo = tipo; ref.balao.hidden = false; clearTimeout(tBalao); tBalao = setTimeout(() => { ref.balao.hidden = true; }, tipo === 'erro' ? 20000 : 8000); }
+
   // ---------- abrir e fechar ----------
   function montar() {
     const trocar = (f) => () => { if (imprimindo) return; f(); carregar(); };
@@ -2371,12 +2418,14 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
     ref.abertos = el('p', { class: 'abertos', hidden: true });
     ref.titulo = el('h3'); ref.papel = el('div', { class: 'papel' }); ref.diz = el('p', { class: 'diz', role: 'status' });
     ref.imprimir = el('button', { type: 'button', class: 'forte', disabled: true, onclick: (e) => { if (e.detail < 2) imprimir(); } });
+    ref.noCaixa = el('button', { type: 'button', class: 'caixa', hidden: true, disabled: true, onclick: (e) => { if (e.detail < 2) mandarAoCaixa(); } }, 'Imprimir no caixa');
     painel = el('section', { class: 'painel', hidden: true, role: 'dialog', 'aria-label': 'Histórico' },
       el('header', {}, ref.nome, el('button', { type: 'button', class: 'x', onclick: fechar }, 'Fechar (Esc)')),
       el('div', { class: 'filtro' }, ref.dias, ref.data, ref.busca, ref.conta, el('button', { type: 'button', onclick: trocar(() => {}) }, 'Atualizar')),
       el('div', { class: 'esq' }, ref.corpo, ref.abertos),
-      el('div', { class: 'dir' }, ref.titulo, ref.papel, ref.diz, ref.imprimir));
-    raiz.append(css, el('div', { class: 'abas' }, ref.abas), el('div', { class: 'fundo', hidden: true, onclick: fechar }), painel);
+      el('div', { class: 'dir' }, ref.titulo, ref.papel, ref.diz, ref.noCaixa, ref.imprimir));
+    ref.balao = el('p', { class: 'balao', role: 'status', hidden: true, onclick: () => { ref.balao.hidden = true; } });
+    raiz.append(css, ref.balao, el('div', { class: 'abas' }, ref.abas), el('div', { class: 'fundo', hidden: true, onclick: fechar }), painel);
     casa.addEventListener('keydown', tecla);
     // o botão em foco pode sumir (Tentar de novo): com a tela aberta, o teclado continua sendo dela
     document.addEventListener('keydown', (e) => { if (casa.isConnected && !painel.hidden && !e.composedPath().includes(casa)) tecla(e); }, true);
@@ -2412,7 +2461,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.20', el = AE.el;
+  const VERSAO = '4.0.0-beta.21', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
