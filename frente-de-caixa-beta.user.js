@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.7
+// @version      4.0.0-beta.8
 // @description  Telas novas do balcão para experimentar: buscam vendedor, cliente e produto de verdade. Não grava no Bling, não chega ao caixa e não emite nota. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -18,7 +18,8 @@
   const novaVenda = () => ({
     tipo: 'venda',          // 'venda' | 'orcamento'
     vendedor: null,         // { id, nome }
-    cliente: null,          // { tipo: 'consumidor' | 'cadastrado', id, nome, documento, telefone }
+    // já começa em Consumidor; quem quer se identificar troca na tela 1. { tipo: 'consumidor' | 'cadastrado', id, nome, documento, telefone }
+    cliente: { tipo: 'consumidor', id: null, nome: 'Consumidor Final', documento: '', telefone: '' },
     itens: [],              // { idProduto, codigo, nome, unidade, preco (centavos), qtd, estoque (número ou null) }
     desconto: { tipo: 'valor', valor: 0 }, // 'pct': valor em % (5 = 5%) | 'valor': centavos
     liberacao: null,        // { retrato, pct, em }: senha do gerente para passar do limite de desconto; só a tela 2 mexe
@@ -1705,7 +1706,7 @@ AE.secao = '';
 // As buscas são reais (só leitura); gravar pedido e proposta ainda é de mentira (AE.falso).
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.7', el = AE.el;
+  const VERSAO = '4.0.0-beta.8', el = AE.el;
   let n = 0;
   const fingir = (lista) => (v) => new Promise((ok) => setTimeout(() => { lista.push(JSON.parse(JSON.stringify(v))); ok({ numero: 'TESTE-' + (++n) }); }, 150));
   AE.ponte({ salvarPedido: fingir(AE.falso.pedidos) });
