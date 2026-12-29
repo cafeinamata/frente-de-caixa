@@ -1,0 +1,41 @@
+:host{all:initial;font:500 15px/1.35 Inter,system-ui,sans-serif;color:#1B1D1F}
+*{box-sizing:border-box}[hidden]{display:none!important}
+button{min-height:38px;padding:0 16px;border:1px solid #7D8489;border-radius:4px;background:linear-gradient(#FBFCFC,#D3D7DA);box-shadow:inset 0 1px 0 #fff,0 3px 0 #7D8489;color:#1B1D1F;font:600 18px/1 "AE Vendas","Arial Narrow",Inter,sans-serif;cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){background:linear-gradient(#fff,#E6E9EB)}
+button:active:not(:disabled){box-shadow:inset 0 4px 0 rgba(0,0,0,.25)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #FFC629;outline-offset:1px}
+.forte{border-color:#6B070B;background:linear-gradient(#EE2A31,#C30E15);box-shadow:inset 0 1px 0 #FF8A8D,0 3px 0 #6B070B;color:#fff}
+.forte:hover:not(:disabled){background:linear-gradient(#F4454B,#CF1118)}
+.aba{position:fixed;top:0;right:190px;z-index:99985;height:40px;padding:0 20px;border-color:#0C0D0E;border-top:0;border-radius:0 0 6px 6px;background:linear-gradient(#24272A,#3B3F43);box-shadow:inset 0 -4px 0 #D8131A,0 2px 5px rgba(0,0,0,.3);color:#fff}
+.aba:hover:not(:disabled){background:#4A4F54}
+.fundo{position:fixed;inset:0;z-index:99993;background:rgba(15,17,19,.55)}
+.painel{position:fixed;inset:24px max(24px,calc(50vw - 640px));z-index:99994;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) 372px;border-radius:5px;overflow:hidden;background:#EDEFF0;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+header{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:12px 18px 14px;background:linear-gradient(#383C40,#1B1D1F);border-bottom:5px solid #D8131A;color:#fff}
+h2,h3{margin:0;font:800 27px/1.1 "AE Vendas","Arial Narrow",Inter,sans-serif;white-space:nowrap}
+h3{font-size:22px}
+.dias{display:flex;gap:6px}
+.dias [aria-pressed=true]{border-color:#0C0D0E;background:#FFD56B;box-shadow:inset 0 3px 0 #D98A1E}
+input{flex:1 1 200px;min-width:0;max-width:340px;height:40px;padding:0 12px;border:2px solid #0E0F10;border-radius:4px;background:#fff;color:#1B1D1F;font:500 16px Inter,system-ui,sans-serif}
+.conta{flex:1 1 auto;min-width:0;font-weight:600;color:#D5D8DA}
+.esq{display:flex;flex-direction:column;min-height:0;background:#fff}
+.lista{flex:1;min-height:0;overflow:auto;outline:0}
+table{width:100%;border-collapse:collapse}
+th{position:sticky;top:0;padding:9px 12px;background:#2C2F32;color:#fff;font:600 17px/1.2 "AE Vendas","Arial Narrow",Inter,sans-serif;text-align:left}
+td{padding:7px 12px;border-bottom:1px solid #D5D9DC;font-variant-numeric:tabular-nums}
+th:last-child,td:last-child{text-align:right;white-space:nowrap}td:last-child{font-weight:700}
+tbody tr{cursor:pointer}tbody tr:hover{background:#F3F5F6}
+tbody tr.sim{background:#FFE9AE}
+.nota{min-height:30px;padding:0 10px;font-size:17px}
+em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:3px;background:#A50D13;color:#fff;font-style:normal;font-size:13px;font-weight:600}
+.abertos{margin:0;max-height:84px;overflow:auto;padding:10px 14px;border-top:3px solid #FFC629;background:#FFF6DC}
+.dir{display:flex;flex-direction:column;gap:10px;min-height:0;padding:14px;border-left:3px solid #1B1D1F}
+.papel{position:relative;flex:1;min-height:0;border:1px solid #AEB4B9;background:#fff}
+.papel iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
+.recado{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;height:100%;padding:24px;text-align:center;color:#4B5055;font-size:16px}
+.papel .recado{position:absolute;inset:0;z-index:1;background:#fff}
+.recado p{margin:0;max-width:44ch}
+.diz{margin:0;font-weight:600}.diz:empty{display:none}.diz[data-tipo=certo]{color:#1F6B34}.diz[data-tipo=erro],.diz[data-tipo=atencao]{color:#A50D13}
+.dir .forte{min-height:52px;font-size:23px}
+.recado .forte{min-height:42px;font-size:18px}
+@media(max-width:1000px){.painel{inset:8px;grid-template-columns:minmax(0,1fr) 320px}header{gap:8px;padding-inline:12px}h2{font-size:22px}}
