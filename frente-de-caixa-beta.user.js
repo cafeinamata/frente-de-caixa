@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.8
+// @version      4.0.0-beta.9
 // @description  Telas novas do balcão para experimentar: buscam vendedor, cliente e produto de verdade. Não grava no Bling, não chega ao caixa e não emite nota. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -64,17 +64,6 @@
     const aviso = el('p', { class: 'ae-aviso', role: 'alert' });
     const caixa = el('div', { class: 'ae-app ae-pdv-ui' }, cab, corpo, aviso, pe);
     onde.append(caixa);
-    // no Bling, a tela fica só sobre o painel "Venda": menu e lista de pedidos continuam à vista
-    // opcoes.sobre = seletor do painel; opcoes.folga = altura reservada no alto. Painel ausente ou pequeno: página inteira
-    function encaixar() {
-      if (!caixa.isConnected) { window.removeEventListener('resize', encaixar); if (olho) olho.disconnect(); return; }
-      const p = document.querySelector(opcoes.sobre), r = p && p.getBoundingClientRect(), d = document.documentElement;
-      const cabe = r && r.width >= 860 && r.height >= 440 && r.top >= 0 && r.bottom <= innerHeight + 1;
-      caixa.style.inset = cabe ? [r.top + (opcoes.folga || 0), d.clientWidth - r.right, innerHeight - r.bottom, r.left].map((x) => Math.max(0, Math.round(x)) + 'px').join(' ') : '';
-      if (opcoes.aoEncaixar) opcoes.aoEncaixar(cabe ? r : null);
-    }
-    const olho = opcoes.sobre && window.ResizeObserver ? new ResizeObserver(encaixar) : null;
-    if (opcoes.sobre) { const p = document.querySelector(opcoes.sobre); if (olho && p) olho.observe(p); window.addEventListener('resize', encaixar); encaixar(); }
     // atalhos do Bling não disparam por baixo da nossa tela
     caixa.addEventListener('keydown', (e) => { if (e.key !== 'F1') e.stopPropagation(); });
 
@@ -1706,7 +1695,7 @@ AE.secao = '';
 // As buscas são reais (só leitura); gravar pedido e proposta ainda é de mentira (AE.falso).
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.8', el = AE.el;
+  const VERSAO = '4.0.0-beta.9', el = AE.el;
   let n = 0;
   const fingir = (lista) => (v) => new Promise((ok) => setTimeout(() => { lista.push(JSON.parse(JSON.stringify(v))); ok({ numero: 'TESTE-' + (++n) }); }, 150));
   AE.ponte({ salvarPedido: fingir(AE.falso.pedidos) });
@@ -2085,9 +2074,8 @@ AE.secao = '';
 #ae-beta-barra button:focus-visible,#ae-beta-faixa button:focus-visible{outline:3px solid #1E1E1E;outline-offset:2px}
 #ae-beta-barra button,#ae-beta-faixa button{width:auto;height:auto;margin:0;padding:8px 14px;border:0;border-radius:7px;background:#1A5FB4;color:#fff;font:700 14px/20px Inter,system-ui,sans-serif;text-transform:none;letter-spacing:normal;cursor:pointer}
 #ae-beta-barra #ae-beta-menu button{display:block;width:100%}
-#ae-beta-faixa{position:fixed;left:0;right:0;top:0;z-index:99981;display:flex;gap:14px;align-items:center;justify-content:center;height:44px;padding:0 14px;background:#FFD84A;color:#1E1E1E;font:600 14px/18px Inter,system-ui,sans-serif}
-#ae-beta-faixa button{flex:none;padding:5px 12px;background:#1E1E1E}
-#ae-beta-faixa.ae-cheia{justify-content:flex-start}#ae-beta-faixa.ae-cheia button{order:-1}
+#ae-beta-faixa{position:fixed;left:0;right:0;top:0;z-index:99981;display:flex;gap:14px;align-items:center;justify-content:flex-start;height:44px;padding:0 14px;background:#FFD84A;color:#1E1E1E;font:600 14px/18px Inter,system-ui,sans-serif}
+#ae-beta-faixa button{flex:none;order:-1;padding:5px 12px;background:#1E1E1E}
 .ae-app{inset:44px 0 0 0;border-radius:0}
 body:has(.ae-app) #ae-pdv-barra{display:none!important}
 
@@ -2100,8 +2088,7 @@ body:has(.ae-app) #ae-pdv-barra{display:none!important}
     if (document.querySelector('.ae-app')) return;
     const guia = document.getElementById('ae-guia'); if (guia) [...guia.querySelectorAll('button')].find((b) => b.textContent === 'Fechar').click();
     mostrarMenu(false); barra.hidden = true; AE.ajudaDesligada = false;
-    document.body.append(faixa); AE.iniciar(document.body, { telaNormal: fechar, sobre: 'div.container-painel-base', folga: 44,
-      aoEncaixar: (r) => { faixa.classList.toggle('ae-cheia', !r); faixa.style.cssText = r ? 'top:' + Math.round(r.top) + 'px;left:' + Math.round(r.left) + 'px;right:' + Math.round(document.documentElement.clientWidth - r.right) + 'px' : ''; } });
+    document.body.append(faixa); AE.iniciar(document.body, { telaNormal: fechar }); // página inteira: menu e pedidos do Bling voltam ao fechar
   }
   function fechar() {
     if (AE.fecharAjuda) AE.fecharAjuda();
