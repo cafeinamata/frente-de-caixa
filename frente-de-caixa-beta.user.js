@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.6
-// @description  Telas novas do balcão com dados de exemplo, para experimentar. Não grava no Bling, não chega ao caixa e não emite nota. Funciona ao lado do script 3.0.3.
+// @version      4.0.0-beta.7
+// @description  Telas novas do balcão para experimentar: buscam vendedor, cliente e produto de verdade. Não grava no Bling, não chega ao caixa e não emite nota. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
 // @run-at       document-idle
@@ -13,7 +13,7 @@
   'use strict';
   const telas = {}, ajudas = [], bling = {};
   const ORDEM = { venda: ['inicio', 'produtos', 'pagamento'], orcamento: ['inicio', 'produtos', 'proposta'] };
-  const GUARDA = 'ae-beta-venda';
+  const GUARDA = 'ae-beta-venda-real'; // nome novo: rascunho do beta 6 tinha produto de exemplo
 
   const novaVenda = () => ({
     tipo: 'venda',          // 'venda' | 'orcamento'
@@ -221,7 +221,7 @@
   'use strict';
   const el = AE.el;
   const CFG = { minLetras: 2, esperaBusca: 250, limiteBusca: 10000, recentes: 6 };
-  const CHAVE_RECENTES = 'ae-beta-vendedores-recentes';
+  const CHAVE_RECENTES = 'ae-beta-vendedores-reais';
   const CONSUMIDOR = { tipo: 'consumidor', id: null, nome: 'Consumidor Final', documento: '', telefone: '' };
   const NAO_RESPONDEU = 'O Bling não respondeu. Aperte Enter para procurar de novo.';
   const temId = (x) => !!x && x.id != null && String(x.id).trim() !== '' && String(x.id) !== '0' && !!String(x.nome || '').trim();
@@ -471,11 +471,13 @@
   }
 
   let sobra = '';        // texto na busca que não virou produto (só enquanto a tela está aberta)
+  let esperando = 0;     // produtos escolhidos cujo preço ainda não chegou
   let parar = () => {};  // desliga timers e respostas atrasadas
 
   function validar(venda) {
     const p = [];
-    if (!venda.itens.length) p.push({ msg: 'Coloque pelo menos um produto.', foco: '#t2-busca', ajuda: 'produto' });
+    if (esperando) p.push({ msg: 'Espere um instante: o preço do último produto ainda está chegando do Bling.', foco: '#t2-busca' });
+    else if (!venda.itens.length) p.push({ msg: 'Coloque pelo menos um produto.', foco: '#t2-busca', ajuda: 'produto' });
     else if (sobra) p.push({ msg: 'Tem um texto na busca que não entrou na lista. Escolha o produto ou apague o texto.', foco: '#t2-busca', ajuda: 'produto' });
     venda.itens.forEach((i) => {
       if (!qtdCerta(i.qtd)) p.push({ msg: 'Confira a quantidade de ' + i.nome + '.', foco: '[data-qtd="' + i.idProduto + '"]', ajuda: 'quantidade' });
@@ -487,6 +489,7 @@
 
   function montar(raiz, venda, bling, app) {
     let vivo = true, pedido = 0, espera = null, opcoes = [], marcada = -1, textoDaLista = null, removido = null;
+    esperando = 0;
     let modo = venda.desconto.valor > 0 ? venda.desconto.tipo : 'fechar'; // 'fechar' | 'pct' | 'valor'
     sobra = '';
 
@@ -506,7 +509,7 @@
     raiz.append(el('div', { class: 't2 ae-duas' },
       el('div', { class: 'ae-esq' }, el('label', { class: 't2-rot', htmlFor: 't2-busca' }, 'Procurar produto'), el('div', { class: 't2-busca' }, busca, lista), recado, el('div', { class: 't2-lado' }, el('label', { class: 't2-rot', htmlFor: 't2-desc' }, 'Desconto na compra inteira'), el('div', { class: 't2-modos' }, botoes), desc, descErro, libera, contas)), el('div', { class: 'ae-dir' }, itensEl)));
 
-    parar = () => { vivo = false; clearTimeout(espera); pedido++; sobra = ''; };
+    parar = () => { vivo = false; clearTimeout(espera); pedido++; sobra = ''; esperando = 0; };
     const dizer = (texto, bom, ...resto) => { recado.className = 't2-recado' + (bom ? ' bom' : ''); recado.replaceChildren(texto, ...resto); };
     const mudou = () => { app.avisar(''); app.mudou(); };
 
@@ -523,9 +526,21 @@
     const semEstoque = (p) => p.estoque != null && p.estoque <= 0;
     function mostrarOpcoes() {
       abrirLista(...opcoes.map((p, i) => el('div', { class: 't2-op', role: 'option', id: 't2-op-' + i, 'aria-selected': 'false', onmousedown: (e) => { e.preventDefault(); incluir(p); } },
-        el('b', {}, p.nome), el('strong', {}, p.preco > 0 ? reais(p.preco) : 'sem preço'),
-        el('small', {}, p.codigo ? 'Código ' + p.codigo : 'Sem código'),
-        el('small', { class: semEstoque(p) ? 't2-alerta' : '' }, p.estoque == null ? '' : semEstoque(p) ? 'sem estoque no Bling' : 'estoque ' + numero(p.estoque)))));
+        ...miolo(p))));
+      completarLista();
+    }
+    const miolo = (p) => [el('b', {}, p.nome), el('strong', {}, p.preco === undefined ? '…' : p.preco > 0 ? reais(p.preco) : 'sem preço'),
+      el('small', {}, p.codigo ? 'Código ' + p.codigo : 'Sem código'),
+      el('small', { class: semEstoque(p) ? 't2-alerta' : '' }, p.estoque == null ? '' : semEstoque(p) ? 'sem estoque no Bling' : 'estoque ' + numero(p.estoque))];
+    // preenche preço e estoque de cima para baixo; para se a lista fechar ou mudar
+    async function completarLista() {
+      const estas = opcoes, meu = pedido;
+      for (let i = 0; i < estas.length; i++) {
+        const p = estas[i]; if (p.preco !== undefined || !p.completar) continue;
+        try { await p.completar(); } catch (e) { continue; } // quem escolher este produto tenta de novo
+        if (!vivo || meu !== pedido || estas !== opcoes || lista.hidden) return;
+        const linhaOp = document.getElementById('t2-op-' + i); if (linhaOp) linhaOp.replaceChildren(...miolo(p));
+      }
     }
     function comLimite(promessa) {
       let t;
@@ -587,8 +602,17 @@
       pintarContas(); mudou();
       return extra;
     }
-    function incluir(p) {
+    async function incluir(p) {
       cancelar(); fecharLista(); opcoes = []; textoDaLista = null; busca.value = ''; sobra = '';
+      if (p.preco === undefined && p.completar) { // só entra na venda com o preço do Bling
+        esperando++; dizer('Buscando o preço de ' + p.nome + '…');
+        try { await p.completar(); } catch (e) {
+          if (vivo) { esperando--; dizer(p.nome + ' não entrou. ' + ((e && e.message) || 'O Bling não respondeu.') + ' Procure de novo.'); }
+          return;
+        }
+        if (!vivo) return;
+        esperando--;
+      }
       const ja = venda.itens.find((i) => String(i.idProduto) === String(p.idProduto));
       let texto;
       if (ja) { ja.qtd = duasCasas((qtdCerta(ja.qtd) ? ja.qtd : 0) + 1); texto = ja.nome + ': agora são ' + numero(ja.qtd) + '.'; }
@@ -596,7 +620,7 @@
         venda.itens.push({ idProduto: p.idProduto, codigo: p.codigo || '', nome: p.nome, unidade: p.unidade || '', preco: Math.round(Number(p.preco) || 0), qtd: 1, estoque: p.estoque == null ? null : Number(p.estoque) });
         texto = p.nome + ' entrou na lista.';
       }
-      dizer(texto + listaMudou(), true); pintarItens(); busca.focus();
+      dizer(texto + listaMudou(), true); pintarItens(); if (document.activeElement === document.body || itensEl.contains(document.activeElement)) busca.focus();
     }
     function tirar(item) {
       const pos = venda.itens.indexOf(item); if (pos < 0) return;
@@ -1624,14 +1648,64 @@ AE.secao = '';
   try { const m = Number(localStorage.getItem(MARCA)); if (ORC && m) { localStorage.removeItem(MARCA); if (m > Date.now()) setTimeout(baixar, 1500); } } catch (e) { /* sem storage */ }
   AE.raioX = baixar;
 })();
-// ---------- partida do beta ----------
-// Roda ao lado do script 3.0.3 e não mexe nele: só põe dois botões na página.
-// As telas usam dados de exemplo (AE.falso); nenhuma função do Bling é chamada.
+// ---------- buscas reais no Bling (só leitura) ----------
+// Usa os mesmos endereços que a tela do Frente de Caixa usa quando alguém digita. Não toca na venda aberta nem nos campos da página.
+// Gravar continua de mentira (AE.falso, mais abaixo).
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.6', el = AE.el;
-  AE.falso.clientes.forEach((c) => { c.telefone = ''; });
-  AE.falso.produtos.forEach((p) => { p.gtin = p.codigo; });
+  const LIMITE = 10000, GUARDAR = 60000; // preço e estoque valem por 1 minuto
+  const LOGIN = 'O Bling pediu login de novo. Recarregue a página.';
+  // eslint-disable-next-line no-undef
+  const loja = () => (typeof store !== 'undefined' ? store : window.store);
+  // o Bling manda alguns nomes com &amp; e parecidos
+  const texto = (s) => { const t = String(s == null ? '' : s).trim(); return /&[#\w]+;/.test(t) ? new DOMParser().parseFromString(t.replace(/</g, '&lt;'), 'text/html').documentElement.textContent : t; };
+  async function procurar(servico, termo, extra) {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), LIMITE);
+    try {
+      const x = await fetch('services/' + servico + '.lookup.php?' + new URLSearchParams({ ...extra, term: termo }), { signal: c.signal, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      if (!x.ok) throw new Error('O Bling não respondeu.');
+      let l; const corpo = await x.text();
+      try { l = JSON.parse(corpo); } catch (e) { throw new Error(LOGIN); }
+      if (!Array.isArray(l)) throw new Error(LOGIN);
+      return l.filter((i) => i && Number(i.id) > 0);
+    } catch (e) { throw e.name === 'AbortError' || e instanceof TypeError ? new Error('O Bling não respondeu.') : e; } finally { clearTimeout(t); }
+  }
+  const vistos = new Map();
+  // preço da loja e estoque: a mesma consulta que o Bling faz quando o produto é escolhido
+  function detalhes(id) {
+    const g = vistos.get(id); if (g && Date.now() - g.em < GUARDAR) return g.promessa;
+    const promessa = new Promise((ok, erro) => {
+      const t = setTimeout(() => erro(new Error('O Bling não respondeu.')), LIMITE), s = loja(), e = s.state, p = { id, idLoja: s.getConfigs().idLojaControleCaixa, idVenda: e.orderData.id, idDeposito: e.paymentInfo.idDeposito || 0 };
+      if (e.priceList && e.priceList.enabled) p.idListaPreco = e.priceList.list.id;
+      window.xajax_obterProdutoFrenteCaixa(p, (d) => { clearTimeout(t); if (d && d.nome && Number.isFinite(Number(d.preco))) ok(d); else erro(new Error('O Bling não mostrou o preço.')); });
+    });
+    vistos.set(id, { em: Date.now(), promessa });
+    promessa.catch(() => vistos.delete(id));
+    return promessa;
+  }
+  AE.ponte({
+    buscarVendedores: async (t) => (await procurar('vendedores', t)).map((v) => ({ id: v.id, nome: texto(v.value || v.label) })),
+    buscarClientes: async (t) => (await procurar('contatos', t)).map((c) => ({ id: c.id, nome: texto(c.value || c.label), documento: texto(c.cnpj), telefone: '' })),
+    // devolve logo os nomes; preço e estoque chegam em completar(), um produto por vez (o Bling não responde vários juntos)
+    buscarProdutos: async (t) => (await procurar('produtos', t, { apenasVenda: 'S' })).map((p) => {
+      const item = { idProduto: p.id, codigo: texto(p.codigo), nome: texto(p.nome || p.value), unidade: '', preco: undefined, estoque: null };
+      item.completar = async () => {
+        const d = await detalhes(p.id), e = Number(d.estoque) + (Number(d.estoqueMultiempresa) || 0);
+        Object.assign(item, { preco: Math.round(Number((Number(d.preco) * 100).toPrecision(12))), unidade: texto(d.unidade), codigo: texto(d.codigo) || item.codigo, gtin: texto(d.gtin), estoque: d.estoque == null || !Number.isFinite(e) ? null : e });
+        return item;
+      };
+      return item;
+    }),
+    formasPagamento: async () => Object.values(window.formasPagamento || {}).filter((f) => f && String(f.situacao) === '1' && String(f.oculta) !== '1').map((f) => ({ id: String(f.id), nome: texto(f.descricao) })),
+  });
+})();
+
+// ---------- partida do beta ----------
+// Roda ao lado do script 3.0.3 e não mexe nele: só põe dois botões na página.
+// As buscas são reais (só leitura); gravar pedido e proposta ainda é de mentira (AE.falso).
+(function () {
+  'use strict';
+  const VERSAO = '4.0.0-beta.7', el = AE.el;
   let n = 0;
   const fingir = (lista) => (v) => new Promise((ok) => setTimeout(() => { lista.push(JSON.parse(JSON.stringify(v))); ok({ numero: 'TESTE-' + (++n) }); }, 150));
   AE.ponte({ salvarPedido: fingir(AE.falso.pedidos) });
@@ -2011,7 +2085,8 @@ AE.secao = '';
 #ae-beta-barra button,#ae-beta-faixa button{width:auto;height:auto;margin:0;padding:8px 14px;border:0;border-radius:7px;background:#1A5FB4;color:#fff;font:700 14px/20px Inter,system-ui,sans-serif;text-transform:none;letter-spacing:normal;cursor:pointer}
 #ae-beta-barra #ae-beta-menu button{display:block;width:100%}
 #ae-beta-faixa{position:fixed;left:0;right:0;top:0;z-index:99981;display:flex;gap:14px;align-items:center;justify-content:center;height:44px;padding:0 14px;background:#FFD84A;color:#1E1E1E;font:600 14px/18px Inter,system-ui,sans-serif}
-#ae-beta-faixa button{padding:5px 12px;background:#1E1E1E}
+#ae-beta-faixa button{flex:none;padding:5px 12px;background:#1E1E1E}
+#ae-beta-faixa.ae-cheia{justify-content:flex-start}#ae-beta-faixa.ae-cheia button{order:-1}
 .ae-app{inset:44px 0 0 0;border-radius:0}
 body:has(.ae-app) #ae-pdv-barra{display:none!important}
 
@@ -2019,13 +2094,13 @@ body:has(.ae-app) #ae-pdv-barra{display:none!important}
 #ae-guia button{width:auto;height:auto;min-height:0;margin-top:0;margin-left:0;margin-bottom:0;text-transform:none;letter-spacing:normal;float:none}
 `; document.head.append(css);
   const barra = el('div', { id: 'ae-beta-barra' }), faixa = el('div', { id: 'ae-beta-faixa', role: 'note' },
-    el('span', {}, 'TESTE: venda feita aqui não vale. Nada vai para o Bling nem para o caixa. (beta ' + VERSAO.split('beta.')[1] + ')'), el('button', { type: 'button', onclick: fechar }, 'Fechar o teste'));
+    el('span', {}, 'TESTE: a venda daqui não vale e não vai para o caixa. Buscas e preços são reais. (beta ' + VERSAO.split('beta.')[1] + ')'), el('button', { type: 'button', onclick: fechar }, 'Fechar o teste'));
   function abrir() {
     if (document.querySelector('.ae-app')) return;
     const guia = document.getElementById('ae-guia'); if (guia) [...guia.querySelectorAll('button')].find((b) => b.textContent === 'Fechar').click();
     mostrarMenu(false); barra.hidden = true; AE.ajudaDesligada = false;
     document.body.append(faixa); AE.iniciar(document.body, { telaNormal: fechar, sobre: 'div.container-painel-base', folga: 44,
-      aoEncaixar: (r) => { faixa.style.cssText = r ? 'top:' + Math.round(r.top) + 'px;left:' + Math.round(r.left) + 'px;right:' + Math.round(document.documentElement.clientWidth - r.right) + 'px' : ''; } });
+      aoEncaixar: (r) => { faixa.classList.toggle('ae-cheia', !r); faixa.style.cssText = r ? 'top:' + Math.round(r.top) + 'px;left:' + Math.round(r.left) + 'px;right:' + Math.round(document.documentElement.clientWidth - r.right) + 'px' : ''; } });
   }
   function fechar() {
     if (AE.fecharAjuda) AE.fecharAjuda();
