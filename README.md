@@ -1,4 +1,4 @@
-# Frente de Caixa América: beta 4.0.0-beta.10
+# Frente de Caixa América: beta 4.0.0-beta.11
 
 Telas novas do balcão para **experimentar**. Vendedor, cliente, produto, preço e estoque são os de verdade, só para consulta.
 
@@ -7,7 +7,7 @@ Telas novas do balcão para **experimentar**. Vendedor, cliente, produto, preço
 
 ## Instalar ou atualizar (em cada computador)
 1. No Chrome da loja, que já tem o Tampermonkey, abra [este link de instalação](https://github.com/cafeinamata/frente-de-caixa/raw/claude/project-thread-3koygc/frente-de-caixa-beta.user.js).
-2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.10, e clique em **Instalar** (ou **Atualizar**, se já tiver um beta anterior).
+2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.11, e clique em **Instalar** (ou **Atualizar**, se já tiver um beta anterior).
    - Se a página não abrir: abra `frente-de-caixa-beta.user.js` aqui no GitHub e clique em **Copy raw file**. No ícone do Tampermonkey > **Painel**, clique no **+** ou, se já existir, no nome do **BETA** (não abra o 3.0.3). Apague tudo, cole e salve com Ctrl+S.
 3. Abra ou recarregue o Frente de Caixa do Bling. No alto, à direita, aparece um botão amarelo **BETA**, com as duas opções dentro.
 
@@ -21,12 +21,12 @@ Telas novas do balcão para **experimentar**. Vendedor, cliente, produto, preço
 Ícone do Tampermonkey > **Painel** > desligue a chave do **BETA** (ou clique na lixeira) e recarregue o Bling. O 3.0.3 não foi alterado, então não precisa reinstalar nada.
 
 ## O que ainda não funciona
-- Gravar pedido ou proposta. O fim da venda continua de mentira.
+- Gravar pedido de venda. O fim da venda continua de mentira.
 - A conferência da forma de pagamento no caixa não está neste beta: ela mexe no botão "Finalizar venda" de verdade e será testada à parte.
 - O beta 1 já abriu na página real do Bling e fez uma venda de exemplo. Orçamento, senha do gerente, pagamento dividido e leitor de código só foram testados em simulação.
 
 ## O que mudou no beta 2
-- A venda e o orçamento de exemplo terminam com "TESTE: não vale". Impressão e texto do WhatsApp também saem marcados como teste.
+- A venda termina com "TESTE: não vale". A proposta não: ela fica salva no Bling.
 - Os dois botões azuis viraram um botão só.
 - Saíram do arquivo o CNPJ, o endereço da loja e o nome do gerente.
 
@@ -40,6 +40,9 @@ Telas novas do balcão para **experimentar**. Vendedor, cliente, produto, preço
 ## O que mudou no beta 7
 - As buscas de vendedor, cliente e produto, o preço, o estoque e as formas de pagamento vêm do Bling. É só leitura: nada é gravado.
 - Em janela pequena, o botão "Fechar o teste" fica à esquerda, longe da aba "Vendas do dia".
+
+## O que mudou no beta 11
+- **A proposta agora é gravada de verdade** em Vendas > Propostas comerciais, e a impressão usa a folha de proposta do próprio Bling. A venda continua de mentira.
 
 ## O que mudou no beta 10
 - No orçamento, depois de salvar a tela pergunta se é para imprimir e abre a impressão com uma folha A4. Salvar ainda é de mentira, e a folha sai marcada como teste.
