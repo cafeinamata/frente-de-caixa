@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.9
+// @version      4.0.0-beta.10
 // @description  Telas novas do balcão para experimentar: buscam vendedor, cliente e produto de verdade. Não grava no Bling, não chega ao caixa e não emite nota. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -200,8 +200,7 @@
     lancarItens: () => espera(undefined, 'lancarItens'),
     lancarPagamento: () => espera(undefined, 'lancarPagamento'),
     salvarPedido: (v) => { const numero = String(9001 + AE.falso.pedidos.length); return espera({ numero }, 'salvarPedido').then((r) => { AE.falso.pedidos.push(JSON.parse(JSON.stringify(v))); return r; }); },
-    // no Bling, abre orcamentos.php já preenchido; aqui só anota
-    abrirProposta: (v) => espera(undefined, 'abrirProposta').then(() => { AE.falso.propostas.push(JSON.parse(JSON.stringify(v))); }),
+    salvarProposta: (v) => { const numero = String(501 + AE.falso.propostas.length); return espera({ numero }, 'salvarProposta').then((r) => { AE.falso.propostas.push(JSON.parse(JSON.stringify(v))); return r; }); },
   });
 })();
 
@@ -970,8 +969,8 @@
   AE.t3 = { tipoForma };
 })();
 
-// Tela da proposta comercial (só orçamento). Encaixe definido em ../../base/BASE.md. Não toca no Bling: usa bling.abrirProposta,
-// que abre a página de propostas já preenchida. Quem salva é a pessoa, no botão do Bling (ver orcamento-bling.js).
+// Tela da proposta comercial (só orçamento). Encaixe definido em ../../base/BASE.md. Salva por
+// bling.salvarProposta, que devolve { numero }, e depois pergunta se é para imprimir. Neste beta a gravação é de mentira.
 (function () {
   'use strict';
   const EMPRESA = 'AMÉRICA COMERCIAL ELÉTRICA LTDA';
@@ -979,8 +978,7 @@
   const VALIDADE_PADRAO = '7';
   const { el, reais } = AE;
 
-  // Além dos campos da base, venda.proposta guarda `incerta`: já foi aberta no Bling, então pode ter sido salva lá.
-  // `numero` só existe na faixa da página do Bling, quando a pessoa digita o número que o Bling deu.
+  // Além dos campos da base, venda.proposta guarda, depois de salva, `numero`, `retrato` (o que foi salvo) e `impressa`.
   const vazia = () => ({ validadeDias: VALIDADE_PADRAO, observacao: '', pagamentoTexto: '' });
   const dados = (v) => Object.assign(vazia(), v.proposta);
 
@@ -1019,6 +1017,21 @@ th,td{padding:6px;border-bottom:1px solid #ddd;text-align:left;vertical-align:to
 ${p.pagamentoTexto.trim() ? `<p>Pagamento combinado: ${esc(p.pagamentoTexto.trim())}</p>` : ''}${p.observacao.trim() ? `<p class="obs">${esc(p.observacao.trim())}</p>` : ''}</body></html>`;
   }
 
+  // o que foi salvo; se a pessoa voltar e mudar algo, a proposta conta como nova e recebe outro número
+  const retrato = (v) => { const p = dados(v); return JSON.stringify([v.vendedor, v.cliente, v.itens.map((i) => [i.idProduto, i.qtd, i.preco]), v.desconto, p.validadeDias, p.pagamentoTexto, p.observacao]); };
+  const salva = (v) => Boolean(dados(v).numero) && dados(v).retrato === retrato(v);
+
+  /** Abre a janela de impressão do navegador com a folha A4 da proposta. */
+  function imprimir(v) {
+    return new Promise((ok, erro) => {
+      const velho = document.getElementById('ae-folha'); if (velho) velho.remove();
+      const q = el('iframe', { id: 'ae-folha', title: 'Folha do orçamento', 'aria-hidden': 'true', tabIndex: -1 });
+      q.style.cssText = 'position:fixed;left:-3000px;top:0;width:1000px;height:1200px;border:0;visibility:hidden';
+      q.onload = () => { try { q.contentWindow.focus(); q.contentWindow.print(); ok(); } catch (e) { erro(e); } };
+      q.srcdoc = papel(v); document.body.append(q);
+    });
+  }
+
   /** Número para o wa.me, ou '' se não parecer telefone brasileiro com DDD. */
   function whats(tel) {
     let n = String(tel || '').replace(/\D/g, '');
@@ -1033,11 +1046,11 @@ ${p.pagamentoTexto.trim() ? `<p>Pagamento combinado: ${esc(p.pagamentoTexto.trim
   function resumo(v, app) {
     const t = AE.totais(v);
     return [
-      el('section', {}, el('h2', {}, 'Confira o orçamento'),
+      el('section', {}, el('h2', {}, salva(v) ? 'O que foi salvo' : 'Confira o orçamento'),
         el('div', { class: 'tp-quem' }, el('p', {}, 'Cliente: ', el('strong', {}, (v.cliente && v.cliente.nome) || 'não escolhido'), el('br'), 'Vendedor: ', el('strong', {}, (v.vendedor && v.vendedor.nome) || 'não escolhido')),
-          el('button', { type: 'button', onclick: () => app.irPara('inicio') }, 'Mudar vendedor ou cliente'))),
+          !salva(v) && el('button', { type: 'button', onclick: () => app.irPara('inicio') }, 'Mudar vendedor ou cliente'))),
       el('section', {}, el('div', { class: 'tp-quem' }, el('h3', {}, v.itens.length + (v.itens.length === 1 ? ' produto' : ' produtos')),
-        el('button', { type: 'button', onclick: () => app.irPara('produtos') }, 'Mudar produtos ou desconto')),
+        !salva(v) && el('button', { type: 'button', onclick: () => app.irPara('produtos') }, 'Mudar produtos ou desconto')),
       el('table', {}, el('tbody', {}, v.itens.map((i) => el('tr', {}, el('td', {}, i.nome, el('div', { class: 'ae-dica' }, qtd(i.qtd) + ' ' + i.unidade + ' x ' + reais(i.preco))), el('td', { class: 'ae-num' }, reais(AE.linha(i)))))),
         t.desconto ? el('tfoot', {}, el('tr', {}, el('td', {}, 'Desconto'), el('td', { class: 'ae-num' }, '- ' + reais(t.desconto)))) : null)),
     ];
@@ -1053,29 +1066,37 @@ ${p.pagamentoTexto.trim() ? `<p>Pagamento combinado: ${esc(p.pagamentoTexto.trim
       campo('validadeDias', 'Validade em dias', { inputMode: 'numeric', maxLength: 3 }),
       campo('pagamentoTexto', 'Pagamento combinado (opcional)', { maxLength: 120, placeholder: 'Ex.: Pix ou 3x no cartão' }),
       campo('observacao', 'Observação para o cliente (opcional)', { tag: 'textarea', rows: 3, maxLength: 500 }),
-      el('p', { class: 'ae-dica' }, 'Ainda não está salvo. O próximo passo abre o Bling com tudo preenchido: você confere e clica em Salvar lá. Não passa no caixa e não emite nota.'));
+      el('p', { class: 'ae-dica' }, 'Ainda não está salvo. Depois de salvar, a tela pergunta se é para imprimir. Não passa no caixa e não emite nota.'));
   }
 
-  function duvida(v, app) {
-    return el('section', { class: 'tp-duvida', id: 'tp-duvida', tabIndex: -1 }, el('h2', {}, 'Este orçamento já foi aberto no Bling'),
-      el('p', {}, 'Você chegou a clicar em Salvar lá? Na dúvida, olhe em Vendas > Propostas comerciais e procure por ', el('strong', {}, v.cliente.nome + ', ' + reais(AE.totais(v).total)), '.'),
+  function pergunta(v, app) {
+    const p = v.proposta;
+    const mandar = async () => {
+      app.avisar('');
+      try { await imprimir(v); p.impressa = true; app.mudou(); redesenhar(); foco(); } catch (e) { app.avisar('Não consegui abrir a impressão. Tente de novo.'); }
+    };
+    return el('section', { class: 'tp-pronta', id: 'tp-pronta', role: 'status' },
+      el('h2', {}, 'Orçamento ' + p.numero + ' salvo'),
+      el('p', {}, p.impressa ? 'A folha foi para a janela de impressão. Se não saiu, imprima de novo.' : 'Deseja imprimir para o cliente?'),
+      /^TESTE/.test(p.numero) && el('p', { class: 'ae-dica' }, 'TESTE: nada foi gravado no Bling. A folha sai marcada como teste.'),
       el('div', { class: 'tp-botoes' },
-        el('button', { type: 'button', id: 'tp-nao-salvei', onclick: () => { v.proposta.incerta = false; app.mudou(); redesenhar(); app.avancar(); } }, 'Não salvei: abrir de novo'),
-        el('button', { type: 'button', id: 'tp-ja-salvei', onclick: () => app.novaVenda() }, 'Já salvei: próximo cliente')));
+        el('button', { type: 'button', id: 'tp-imprimir', class: p.impressa ? '' : 'ae-ok', onclick: mandar }, p.impressa ? 'Imprimir de novo' : 'Sim, imprimir'),
+        el('button', { type: 'button', id: 'tp-proximo', class: p.impressa ? 'ae-ok' : '', onclick: () => app.novaVenda() }, p.impressa ? 'Próximo cliente' : 'Não, próximo cliente')));
   }
+  const foco = () => { const b = document.querySelector('#tp-pronta .ae-ok'); if (b) b.focus(); };
 
   // ---------- encaixe ----------
   AE.tela({
     id: 'proposta', titulo: 'Orçamento',
-    rotulo: () => 'Abrir no Bling para salvar',
+    rotulo: (v) => (salva(v) ? 'Próximo cliente' : 'Salvar orçamento'),
     montar(elemento, v, bling, app) {
       onde = elemento;
       v.proposta = dados(v);
       redesenhar = () => {
         if (!onde) return;
-        onde.replaceChildren(el('div', {}, v.proposta.incerta ? duvida(v, app) : null, el('div', { class: 'tp-duas' }, formulario(v, app), el('div', {}, resumo(v, app)))));
+        onde.replaceChildren(el('div', {}, el('div', { class: 'tp-duas' }, salva(v) ? el('div', { class: 'tp-lado' }, pergunta(v, app)) : formulario(v, app), el('div', {}, resumo(v, app)))));
       };
-      redesenhar(); app.mudou();
+      redesenhar(); app.mudou(); if (salva(v)) foco();
     },
     validar(v) {
       const d = String(dados(v).validadeDias).trim();
@@ -1086,14 +1107,15 @@ ${p.pagamentoTexto.trim() ? `<p>Pagamento combinado: ${esc(p.pagamentoTexto.trim
     desmontar() { onde = null; },
     async concluir(v, bling, app) {
       const p = v.proposta;
-      if (p.incerta) { redesenhar(); const c = document.getElementById('tp-duvida'); if (c) c.focus(); return { ok: false, msg: 'Este orçamento já foi aberto no Bling. Responda acima se ele foi salvo, para não ficar repetido.', ajuda: 'orcamento-duvida' }; }
-      if (!bling.abrirProposta) return { ok: false, msg: 'Salvar orçamento por aqui ainda não está ligado. Use a tela normal do Bling.' };
-      await bling.abrirProposta(v); // lança erro se não puder abrir; a página só muda depois que a venda estiver guardada
-      p.incerta = true; app.mudou();
-      return { ok: true, ficar: true };
+      if (salva(v)) return { ok: true, msg: 'Orçamento ' + p.numero + ' terminado.' };
+      if (!bling.salvarProposta) return { ok: false, msg: 'Salvar orçamento por aqui ainda não está ligado. Use a tela normal do Bling.' };
+      const feito = await bling.salvarProposta(v);
+      p.numero = feito.numero; p.retrato = retrato(v); p.impressa = false;
+      app.mudou(); redesenhar(); setTimeout(foco, 0);
+      return { ok: true, ficar: true, numero: feito.numero };
     },
   });
-  AE.proposta = { texto, papel, whats, validoAte };
+  AE.proposta = { texto, papel, whats, validoAte, imprimir };
 })();
 
 AE.secao = 'inicio';
@@ -1147,11 +1169,11 @@ AE.ajuda([
 
 AE.secao = 'proposta';
 AE.ajuda([
-  { id: 'orcamento', titulo: 'O cliente só quer saber o preço', alvo: '#ae-avancar', passos: ['Confira os produtos, o total e a validade.', 'Clique em "Abrir no Bling para salvar".', 'O Bling abre já preenchido. Confira e clique em Salvar lá.', 'Orçamento não passa no caixa e não emite nota.'] },
+  { id: 'orcamento', titulo: 'O cliente só quer saber o preço', alvo: '#ae-avancar', passos: ['Confira os produtos, o total e a validade.', 'Clique em "Salvar orçamento".', 'Escolha se quer imprimir.', 'Orçamento não passa no caixa e não emite nota.'] },
   { id: 'orcamento-mudar', titulo: 'Preciso mudar um produto, a quantidade ou o desconto', passos: ['Clique em "Mudar produtos ou desconto".', 'Arrume e siga em frente até a tela do orçamento.', 'A validade e a observação que você escreveu continuam guardadas.'] },
-  { id: 'orcamento-whats', titulo: 'Quero imprimir ou mandar o orçamento no WhatsApp', passos: ['Salve o orçamento no Bling primeiro.', 'Na faixa do alto, digite o número que o Bling deu.', 'Clique em imprimir ou em copiar o texto.', 'Na conversa do cliente, cole com Ctrl+V, confira e envie. Nada é enviado sozinho.'] },
+  { id: 'orcamento-whats', titulo: 'Quero imprimir o orçamento', passos: ['Salve o orçamento.', 'Clique em "Sim, imprimir".', 'Na janela que abre, escolha a impressora e confirme.', 'Se o papel não sair, clique em "Imprimir de novo".'] },
   { id: 'orcamento-errado', titulo: 'Salvei e vi um erro no orçamento', passos: ['Peça ao responsável para arrumar ou excluir a proposta no Bling.', 'Se for fazer outro, anote o número antigo para ele excluir.'] },
-  { id: 'orcamento-duvida', titulo: 'Não sei se o orçamento foi salvo', passos: ['Abra Vendas > Propostas comerciais no Bling.', 'Procure pelo cliente e pelo valor.', 'Se estiver lá, clique em "Já salvei: próximo cliente".', 'Se não estiver, clique em "Não salvei: abrir de novo".'] },
+  { id: 'orcamento-duvida', titulo: 'Não sei se o orçamento foi salvo', passos: ['Abra Vendas > Propostas comerciais no Bling.', 'Procure pelo cliente e pelo valor.', 'Se estiver lá, não salve de novo: limpe o orçamento e siga.', 'Se não estiver, salve de novo.'] },
   { id: 'orcamento-levou', titulo: 'O cliente resolveu levar agora', passos: ['Se ainda não salvou, clique em "Mudar vendedor ou cliente" e troque de orçamento para venda.', 'Se já salvou, abra a proposta no Bling e gere o pedido de venda por lá.'] },
 ]);
 
@@ -1217,7 +1239,7 @@ AE.secao = '';
     inicio: [['#t1-vendedor', 'Quem está vendendo', 'Digite 2 letras do seu nome e escolha na lista.'], ['#t1-cliente', 'Quem está comprando', 'Marque Consumidor, ou identifique o cliente se ele quer CPF ou CNPJ na nota.'], ['#t1-tipo', 'Venda ou só orçamento', 'Orçamento é para quem só quer saber o preço.'], ['#ae-avancar', 'Continuar', 'Se faltar alguma coisa, a tela avisa o que é.']],
     produtos: [['#t2-busca', 'Procure o produto', 'Digite parte do nome, o código, ou passe o leitor.'], ['.t2-qtd', 'Quantidade', 'Use − e +, ou digite. Para metro quebrado, use vírgula: 2,5.'], ['#t2-desc', 'Desconto', 'Coloque depois de todos os produtos.'], ['#ae-avancar', 'Continuar', 'Confira o total lá em cima antes de seguir.']],
     pagamento: [['.t3-formas', 'Forma de pagamento', 'Pergunte ao cliente e clique na forma certa. É obrigatório.'], ['.t3-dividir', 'Duas formas', 'Use quando o cliente paga uma parte de cada jeito.'], ['.t3-resumo', 'Confira com o cliente', 'Leia os produtos e o total em voz alta.'], ['#ae-avancar', 'Enviar para o caixa', 'Só aqui a venda é gravada no Bling.']],
-    proposta: [['.ae-corpo', 'Confira o orçamento', 'Veja os produtos, o total e a validade.'], ['#ae-avancar', 'Salvar', 'Depois de salvar, dá para imprimir ou mandar no WhatsApp.']],
+    proposta: [['.ae-corpo', 'Confira o orçamento', 'Veja os produtos, o total e a validade.'], ['#ae-avancar', 'Salvar', 'Depois de salvar, a tela pergunta se é para imprimir.']],
     caixa: [['#ae-pdv-barra', 'O pedido chega sozinho', 'O caixa apita quando o balcão envia. Clique no pedido na lateral direita para abrir.'], ['#btn_finalizar_venda', 'Finalizar venda', 'Clique aqui e marque como o cliente pagou de verdade, mesmo que o balcão já tenha marcado.'], ['', 'A nota', 'Confira o resumo e feche o pedido. Nota autorizada fecha a janela sozinha. Se der erro, ela fica aberta com o motivo.']],
   };
 
@@ -1695,13 +1717,11 @@ AE.secao = '';
 // As buscas são reais (só leitura); gravar pedido e proposta ainda é de mentira (AE.falso).
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.9', el = AE.el;
+  const VERSAO = '4.0.0-beta.10', el = AE.el;
   let n = 0;
   const fingir = (lista) => (v) => new Promise((ok) => setTimeout(() => { lista.push(JSON.parse(JSON.stringify(v))); ok({ numero: 'TESTE-' + (++n) }); }, 150));
-  AE.ponte({ salvarPedido: fingir(AE.falso.pedidos) });
-  AE.telas.proposta.concluir = (o => async (v, bling, app) => { const r = await o(v, bling, app); return r.ok ? { ok: true, msg: 'TESTE: este orçamento não vale. Na versão final, aqui abre a página de propostas do Bling já preenchida, para conferir e salvar.' } : r; })(AE.telas.proposta.concluir);
+  AE.ponte({ salvarPedido: fingir(AE.falso.pedidos), salvarProposta: fingir(AE.falso.propostas) });
   AE.telas.pagamento.rotulo = () => 'Terminar o teste';
-  AE.telas.proposta.rotulo = () => 'Terminar o teste';
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
@@ -2036,7 +2056,7 @@ AE.secao = '';
 @keyframes am-gira{to{transform:rotate(var(--g,360deg))}}
 
 
-.ae-app.am .tp-pronta{border:0;border-top:6px solid #2E7D43;border-radius:6px;background:#F1F2F3}
+.ae-app.am .tp-pronta{padding:16px 18px;border:0;border-top:6px solid #2E7D43;border-radius:6px;background:#F1F2F3}
 .ae-app.am .tp-duvida{border:3px solid #FFC629}
 .am~#ae-ajuda{bottom:85px;border-top:6px solid #D8131A}
 .am~#ae-ajuda .ae-volta,.am~.ae-foco .ae-ok{border-color:#232527!important;background:#232527!important}
