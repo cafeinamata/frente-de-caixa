@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.18
+// @version      4.0.0-beta.19
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -494,7 +494,7 @@
   }
 
   function montar(raiz, venda, bling, app) {
-    let vivo = true, pedido = 0, espera = null, opcoes = [], marcada = -1, textoDaLista = null, removido = null;
+    let vivo = true, pedido = 0, espera = null, opcoes = [], marcada = -1, textoDaLista = null, removido = null, janela = null;
     esperando = 0;
     let modo = venda.desconto.valor > 0 ? venda.desconto.tipo : 'fechar'; // 'fechar' | 'pct' | 'valor'
     sobra = '';
@@ -513,16 +513,16 @@
     let painel = ''; // '' fechado | 'liberar' | 'cadastrar'
 
     raiz.append(el('div', { class: 't2 ae-duas' },
-      el('div', { class: 'ae-esq' }, el('label', { class: 't2-rot', htmlFor: 't2-busca' }, 'Procurar produto'), el('div', { class: 't2-busca' }, busca, lista), recado, el('div', { class: 't2-lado' }, el('label', { class: 't2-rot', htmlFor: 't2-desc' }, 'Desconto na compra inteira'), el('div', { class: 't2-modos' }, botoes), desc, descErro, libera, contas)), el('div', { class: 'ae-dir' }, itensEl)));
+      el('div', { class: 'ae-esq' }, el('div', { class: 't2-topo' }, el('label', { class: 't2-rot', htmlFor: 't2-busca' }, 'Procurar produto'), bling.buscarMais && el('button', { type: 'button', id: 't2-mais', onclick: () => abrirPesquisa() }, 'Pesquisa avançada')), el('div', { class: 't2-busca' }, busca, lista), recado, el('div', { class: 't2-lado' }, el('label', { class: 't2-rot', htmlFor: 't2-desc' }, 'Desconto na compra inteira'), el('div', { class: 't2-modos' }, botoes), desc, descErro, libera, contas)), el('div', { class: 'ae-dir' }, itensEl)));
 
-    parar = () => { vivo = false; clearTimeout(espera); pedido++; sobra = ''; esperando = 0; };
+    parar = () => { vivo = false; if (janela) janela.close(); clearTimeout(espera); pedido++; sobra = ''; esperando = 0; };
     const dizer = (texto, bom, ...resto) => { recado.className = 't2-recado' + (bom ? ' bom' : ''); recado.replaceChildren(texto, ...resto); };
     const mudou = () => { app.avisar(''); app.mudou(); };
 
     // ---------- busca ----------
     const cancelar = () => { clearTimeout(espera); pedido++; };
     function fecharLista() { lista.hidden = true; marcada = -1; busca.setAttribute('aria-expanded', 'false'); busca.removeAttribute('aria-activedescendant'); }
-    function abrirLista(...conteudo) { lista.replaceChildren(...conteudo); lista.hidden = false; marcada = -1; busca.setAttribute('aria-expanded', 'true'); }
+    function abrirLista(...conteudo) { lista.replaceChildren(...conteudo.filter(Boolean)); lista.hidden = false; marcada = -1; busca.setAttribute('aria-expanded', 'true'); }
     const msgLista = (t) => abrirLista(el('div', { class: 't2-msg' }, t));
     function marcar(n) {
       marcada = n;
@@ -532,7 +532,7 @@
     const semEstoque = (p) => p.estoque != null && p.estoque <= 0;
     function mostrarOpcoes() {
       abrirLista(...opcoes.map((p, i) => el('div', { class: 't2-op', role: 'option', id: 't2-op-' + i, 'aria-selected': 'false', onmousedown: (e) => { e.preventDefault(); incluir(p); } },
-        ...miolo(p))));
+        ...miolo(p))), bling.buscarMais && el('div', { class: 't2-op t2-todos', onmousedown: (e) => { e.preventDefault(); abrirPesquisa(); } }, 'Ver mais produtos com "' + textoDaLista + '"'));
       completarLista();
     }
     const miolo = (p) => [el('b', {}, p.nome), el('strong', {}, p.preco === undefined ? '…' : p.preco > 0 ? reais(p.preco) : 'sem preço'),
@@ -599,6 +599,58 @@
     });
     busca.addEventListener('blur', fecharLista);
     busca.addEventListener('focus', () => { if (opcoes.length && busca.value && textoDaLista === busca.value.trim()) mostrarOpcoes(); });
+
+    // ---------- pesquisa avançada: a lista completa do Bling, em uma janela. Fica aberta para pôr vários produtos ----------
+    function abrirPesquisa() {
+      if (janela) return;
+      const inicial = busca.value.trim();
+      cancelar(); fecharLista(); busca.value = ''; sobra = '';
+      let rodada = 0, pagina = 0, tempo = null, achados = [];
+      const campo = el('input', { type: 'text', id: 't2-pa-busca', autocomplete: 'off', spellcheck: false, value: inicial, placeholder: 'Parte do nome ou código', 'aria-label': 'Procurar na lista completa' });
+      const so = el('input', { type: 'checkbox', id: 't2-pa-estoque', onchange: () => procurar() });
+      const conta = el('p', { class: 't2-pa-conta', role: 'status' }), corpo = el('div');
+      const mais = el('button', { type: 'button', hidden: true, onclick: () => procurar(true) }, 'Mais resultados');
+      const d = janela = el('dialog', { class: 't2-pa', 'aria-label': 'Pesquisa avançada' },
+        el('div', { class: 't2-pa-topo' }, el('h2', {}, 'Pesquisa avançada'), el('button', { type: 'button', onclick: () => d.close() }, 'Fechar (Esc)')),
+        el('div', { class: 't2-pa-filtro' }, campo, el('label', {}, so, 'Só com estoque')), conta,
+        el('div', { class: 't2-pa-lista' }, el('div', { class: 't2-pa-linha t2-pa-cab', 'aria-hidden': 'true' }, ...['Produto', 'Código', 'Estoque', 'Preço', ''].map((x) => el('span', {}, x))), corpo),
+        el('div', { class: 't2-pa-pe' }, mais, el('button', { type: 'button', class: 'ae-ok', onclick: () => d.close() }, 'Voltar para a venda')));
+      const naVenda = (p) => { const i = venda.itens.find((x) => String(x.idProduto) === String(p.idProduto)); return i ? i.qtd : 0; };
+      function linhaDe(p) {
+        const q = naVenda(p), un = p.unidade ? ' ' + p.unidade : '';
+        const b = el('button', { type: 'button', class: q ? 't2-pa-tem' : '', 'aria-label': 'Colocar ' + p.nome + (q ? ', já tem ' + numero(q) : ''), onclick: async () => {
+          b.disabled = true; b.textContent = 'Espere…'; await incluir(p); if (janela !== d) return;
+          const nova = linhaDe(p); li.replaceWith(nova); conta.textContent = recado.textContent; nova.querySelector('button').focus();
+        } }, q ? 'Tem ' + numero(q) + ' · mais 1' : 'Colocar');
+        const li = el('div', { class: 't2-pa-linha' }, el('span', {}, el('b', {}, p.nome), p.marca && el('small', {}, p.marca)), el('span', {}, p.codigo || '—'),
+          el('span', { class: semEstoque(p) ? 't2-alerta' : '' }, p.estoque == null ? '—' : semEstoque(p) ? 'sem estoque' : numero(p.estoque) + un), el('span', {}, p.precoLista > 0 ? reais(p.precoLista) : 'sem preço'), b);
+        return li;
+      }
+      async function procurar(seguir) {
+        clearTimeout(tempo);
+        const t = campo.value.trim(), minha = ++rodada;
+        if (t.length < REGRAS.minimoLetras) { achados = []; corpo.replaceChildren(); mais.hidden = true; conta.textContent = 'Digite pelo menos ' + REGRAS.minimoLetras + ' letras.'; return; }
+        pagina = seguir ? pagina + 1 : 0; mais.hidden = true; conta.textContent = 'Procurando…';
+        if (!seguir) { achados = []; corpo.replaceChildren(); }
+        try {
+          const l = await comLimite(bling.buscarMais(t, pagina, so.checked)); if (minha !== rodada || janela !== d) return;
+          const novos = l.produtos.filter((p) => !achados.some((x) => String(x.idProduto) === String(p.idProduto)));
+          achados.push(...novos); corpo.append(...novos.map(linhaDe)); mais.hidden = !l.temMais;
+          conta.textContent = achados.length ? achados.length + (achados.length === 1 ? ' produto' : ' produtos') + (l.temMais ? ', e tem mais.' : '.') : 'Nenhum produto com "' + t + '". Tente só uma parte do nome.';
+        } catch (e) { if (minha === rodada && janela === d) { if (seguir) pagina--; mais.hidden = !seguir; conta.textContent = ((e && e.message) || 'O Bling não respondeu.') + (seguir ? ' Clique de novo em Mais resultados.' : ' Aperte Enter para tentar de novo.'); } }
+      }
+      campo.addEventListener('input', () => { clearTimeout(tempo); tempo = setTimeout(() => procurar(), REGRAS.esperaBuscaMs); });
+      d.addEventListener('keydown', (e) => {
+        if (e.key === 'F1') { d.close(); return; }
+        if (e.key === 'Enter' && e.target === campo) { e.preventDefault(); procurar(); return; }
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        const l = [...corpo.querySelectorAll('button')]; if (!l.length) return;
+        e.preventDefault(); const n = l.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1);
+        if (n < 0) campo.focus(); else l[Math.min(n, l.length - 1)].focus();
+      });
+      d.addEventListener('close', () => { rodada++; clearTimeout(tempo); d.remove(); janela = null; if (vivo) busca.focus(); });
+      raiz.append(d); d.showModal(); campo.focus(); campo.select(); procurar();
+    }
 
     // ---------- itens ----------
     // "Fechar por R$ 100" vale para a lista daquele momento: se a lista muda, tira e pede de novo
@@ -1993,20 +2045,33 @@ AE.secao = '';
     return { nota: 'pronta', recado: '' };
   }
 
+  function produto(p) {
+    const item = { idProduto: p.id, codigo: texto(p.codigo), nome: texto(p.nome || p.value), unidade: '', preco: undefined, estoque: null };
+    item.completar = async () => {
+      const d = await detalhes(p.id), e = Number(d.estoque) + (Number(d.estoqueMultiempresa) || 0);
+      Object.assign(item, { preco: Math.round(Number((Number(d.preco) * 100).toPrecision(12))), unidade: texto(d.unidade), codigo: texto(d.codigo) || item.codigo, gtin: texto(d.gtin), estoque: d.estoque == null || !Number.isFinite(e) ? null : e });
+      return item;
+    };
+    return item;
+  }
+  // a mesma consulta da "Pesquisa avançada" do Bling, 100 produtos por vez. O preço da venda continua vindo de completar()
+  const POR_PAGINA = 100;
+  const buscarMais = (t, pagina, soEstoque) => new Promise((ok, erro) => {
+    const s = loja(), z = setTimeout(() => erro(new Error('O Bling não respondeu.')), LIMITE);
+    window.xajax_obterProdutosBuscaAvancada(t, pagina, s.state.paymentInfo.idDeposito, s.state.orderData.id, soEstoque, s.getConfigs().idLojaControleCaixa, (l) => {
+      clearTimeout(z);
+      if (!Array.isArray(l)) { erro(new Error('O Bling respondeu de um jeito inesperado.')); return; }
+      ok({ temMais: l.length >= POR_PAGINA, produtos: l.map((p) => { const e = Number(p.estoque) + (Number(p.estoqueMultiempresa) || 0); return Object.assign(produto(p), { unidade: texto(p.unidade), marca: texto(p.marca), estoque: p.estoque == null || !Number.isFinite(e) ? null : e, precoLista: Math.round(Number((Number(p.preco) * 100).toPrecision(12))) }); }) });
+    });
+  });
+
   AE.ponte({
     gerarNota, gravarNcm, lancarInicio, lancarItens, lancarPagamento: async () => {}, salvarPedido, procurarPedido,
     buscarVendedores: async (t) => (await procurar('vendedores', t)).map((v) => ({ id: v.id, nome: texto(v.value || v.label) })),
     buscarClientes: async (t) => (await procurar('contatos', t)).map((c) => ({ id: c.id, nome: texto(c.value || c.label), documento: texto(c.cnpj), telefone: '' })),
     // devolve logo os nomes; preço e estoque chegam em completar(), um produto por vez (o Bling não responde vários juntos)
-    buscarProdutos: async (t) => (await procurar('produtos', t, { apenasVenda: 'S' })).map((p) => {
-      const item = { idProduto: p.id, codigo: texto(p.codigo), nome: texto(p.nome || p.value), unidade: '', preco: undefined, estoque: null };
-      item.completar = async () => {
-        const d = await detalhes(p.id), e = Number(d.estoque) + (Number(d.estoqueMultiempresa) || 0);
-        Object.assign(item, { preco: Math.round(Number((Number(d.preco) * 100).toPrecision(12))), unidade: texto(d.unidade), codigo: texto(d.codigo) || item.codigo, gtin: texto(d.gtin), estoque: d.estoque == null || !Number.isFinite(e) ? null : e });
-        return item;
-      };
-      return item;
-    }),
+    buscarProdutos: async (t) => (await procurar('produtos', t, { apenasVenda: 'S' })).map(produto),
+    buscarMais,
     salvarProposta, imprimirProposta,
     formasPagamento: async () => Object.values(window.formasPagamento || {}).filter((f) => f && String(f.situacao) === '1' && String(f.oculta) !== '1').map((f) => ({ id: String(f.id), nome: texto(f.descricao) })),
   });
@@ -2017,7 +2082,7 @@ AE.secao = '';
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.18', el = AE.el;
+  const VERSAO = '4.0.0-beta.19', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
@@ -2396,6 +2461,36 @@ AE.secao = '';
 #ae-beta-barra button{width:auto;height:auto;margin:0;padding:8px 14px;border:0;border-radius:7px;background:#1A5FB4;color:#fff;font:700 14px/20px Inter,system-ui,sans-serif;text-transform:none;letter-spacing:normal;cursor:pointer}
 #ae-beta-barra #ae-beta-menu button{display:block;width:100%}
 .ae-app{inset:0;border-radius:0}
+.t2-topo{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.ae-app .t2-topo button{min-height:0;height:auto;padding:4px 0;border:0;background:none;color:#1E1E1E;font-size:15px;font-weight:600;text-decoration:underline}
+.t2-op.t2-todos{display:block;position:sticky;bottom:0;background:#fff;border-top:1px solid #C9C9C9;font-weight:700;text-align:left}
+dialog.t2-pa.t2-pa.t2-pa{margin:auto;padding:0}
+.t2-pa{width:min(1100px,calc(100vw - 48px));height:min(760px,calc(100vh - 48px));max-width:none;max-height:none;border:0;border-radius:8px;background:#fff;color:#1E1E1E;font:500 16px/1.4 Inter,system-ui,sans-serif;overflow:hidden}
+.t2-pa[open]{display:flex;flex-direction:column}
+.t2-pa::backdrop{background:rgba(20,22,24,.6)}
+.t2-pa-topo{display:flex;justify-content:space-between;align-items:center;padding:12px 20px;background:#232527;color:#fff}
+.t2-pa-topo h2{margin:0;color:#fff;font-size:21px}
+.ae-app .t2-pa-topo button{min-height:36px;border-color:#6A6F74;background:transparent;color:#fff}
+.t2-pa-filtro{display:flex;gap:20px;align-items:center;padding:14px 20px 0}
+.ae-app .t2-pa-filtro input[type=text]{flex:1;min-width:0;height:46px;font-size:17px}
+.t2-pa-filtro label{display:flex;gap:9px;align-items:center;font-weight:600;white-space:nowrap;cursor:pointer}
+.ae-app .t2-pa-filtro input[type=checkbox]{flex:none;width:22px;height:22px;min-height:0;margin:0;accent-color:#232527}
+.t2-pa-conta{min-height:22px;margin:8px 20px;color:#3B3F43;font-weight:600}
+.t2-pa-linha{display:grid;grid-template-columns:minmax(0,1fr) 150px 110px 100px 140px;gap:14px;align-items:center;padding:8px 20px;border-bottom:1px solid #E6E8EA}
+.t2-pa-linha b,.t2-pa-linha small{display:block}
+.t2-pa-linha b{font-weight:600}
+.t2-pa-linha>span:nth-child(2){overflow-wrap:anywhere;color:#555;font-size:14px}
+.t2-pa-linha>span:nth-child(3),.t2-pa-linha>span:nth-child(4){text-align:right;white-space:nowrap}
+.t2-pa-linha>span:nth-child(4){font-weight:700}
+.t2-pa-linha .t2-alerta{color:#8A4B00;font-size:14px;font-weight:600}
+.t2-pa-linha.t2-pa-cab,.t2-pa-linha.t2-pa-cab>span{color:#1E1E1E;font-size:15px;font-weight:700}
+.t2-pa-linha.t2-pa-cab{position:sticky;top:0;z-index:1;background:#fff!important;border-bottom:2px solid #C9C9C9}
+.t2-pa-lista{flex:1;min-height:0;overflow-y:scroll}
+.t2-pa-lista .t2-pa-linha:hover,.t2-pa-lista .t2-pa-linha:focus-within{background:#FFF3CF}
+.ae-app .t2-pa-lista button{min-height:40px;padding:0 8px;white-space:nowrap}
+.ae-app .t2-pa-lista button.t2-pa-tem{border-color:#2E7D43;color:#1F6331}
+.t2-pa-pe{display:flex;justify-content:flex-end;gap:10px;padding:12px 20px;border-top:1px solid #C9C9C9}
+@media(max-width:800px){.t2-pa-linha{grid-template-columns:minmax(0,1fr) 90px 120px;gap:8px}.t2-pa-linha>span:nth-child(2),.t2-pa-linha>span:nth-child(3){display:none}}
 .t3-ncm{display:grid;gap:14px;margin:4px 0 14px}
 .t3-ncm label{display:grid;gap:5px}
 .ae-app .t3-ncm input{width:190px;height:46px;padding:0 12px;border:2px solid #1E1E1E;border-radius:6px;font:600 20px/1 Inter,system-ui,sans-serif}
