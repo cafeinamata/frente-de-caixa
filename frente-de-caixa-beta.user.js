@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.13
-// @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Não finaliza venda, não recebe e não emite nota. Funciona ao lado do script 3.0.3.
+// @version      4.0.0-beta.14
+// @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
 // @run-at       document-idle
@@ -118,9 +118,16 @@
       if (ocupado || para < 0 || para === de) return;
       if (raiz.AE.fecharAjuda) raiz.AE.fecharAjuda();
       app.avisar('');
+      if (presa()) return;
       if (para < de || lista.slice(de, para).every(conferir)) irPara(id);
     }
-    function voltar() { const i = passos().indexOf(atual); if (i > 0) irPara(passos()[i - 1]); }
+    // o pedido já foi para o Bling: mudar aqui criaria um segundo pedido
+    function presa(limpando2) {
+      const t = telas[atual], m = t && t.presa ? t.presa(venda, limpando2) : '';
+      if (m) app.avisar(m);
+      return Boolean(m);
+    }
+    function voltar() { if (presa()) return; const i = passos().indexOf(atual); if (i > 0) irPara(passos()[i - 1]); }
     // devolve true se a tela está certa; senão mostra o primeiro problema
     function conferir(id) {
       const p = (telas[id] && telas[id].validar ? telas[id].validar(venda) : [])[0];
@@ -154,6 +161,7 @@
     }
     // cliente desistiu: pede um segundo clique em até 4 segundos
     function limpar() {
+      if (presa(true)) return;
       if (limpando) { if (Date.now() - pediuLimpar > 600) recomecar(); return; } // clique duplo sem querer não apaga
       pediuLimpar = Date.now();
       limpando = setTimeout(() => { limpando = 0; const b = pe.querySelector('#ae-limpar'); if (b) b.textContent = rotuloLimpar(); }, 4000);
@@ -777,6 +785,7 @@
   }
 
   function validar(venda) {
+    if (venda.pedido) return []; // já está no Bling
     const p = [], falta = (msg, foco, ajuda) => p.push({ msg, foco, ajuda });
     const total = totais(venda).total, pg = venda.pagamento, l = (pg && pg.parcelas) || [];
     if (!(total > 0)) falta('O total da venda está zerado. Volte e confira os produtos e o desconto.');
@@ -806,9 +815,41 @@
   }
 
   // ---------- desenho ----------
+  // depois de enviado: pergunta da NFC-e. nota: '' (não pediu), 'gerando', 'pronta', 'existe' (já tinha), 'erro' (o Bling recusou), 'duvida' (não respondeu)
+  let redesenhar = () => {};
+  function perguntaNota(raiz, venda, bling, app) {
+    const p = venda.pedido, dito = String(p.recado || '').replace(/<[^>]*>/g, '').trim(), motivo = dito && !/[.!?]$/.test(dito) ? dito + '.' : dito;
+    if (p.nota === 'gerando' && !gerando) { p.nota = 'duvida'; p.recado = 'A tela foi fechada enquanto a nota era gerada.'; perguntaNota(raiz, venda, bling, app); return; }
+    async function gerar() {
+      if (gerando) return;
+      gerando = true; p.nota = 'gerando'; app.avisar(''); app.mudou(); redesenhar();
+      let n;
+      try { n = await bling.gerarNota(venda); } catch (e) { n = { nota: e && e.incerto ? 'duvida' : 'erro', recado: (e && e.message) || 'O Bling não respondeu.', finalizado: Boolean(e && e.finalizado) }; }
+      gerando = false; Object.assign(p, n);
+      if (app.venda === venda) app.mudou();
+      redesenhar();
+    }
+    const titulo = { '': 'Pedido ' + p.numero + ' enviado para o caixa', gerando: 'Gerando a NFC-e…', pronta: 'NFC-e autorizada', existe: 'O pedido já tem NFC-e', erro: 'A NFC-e não saiu', duvida: 'Não sei se a NFC-e saiu' }[p.nota];
+    const texto = { '': 'Quer gerar a NFC-e agora? Ao gerar, a venda é finalizada no Bling e a nota sai na impressora do caixa.', gerando: 'Não feche a página.',
+      pronta: (p.obs ? '' : 'O caixa imprime a nota do pedido ' + p.numero + ' sozinho. ') + 'Falta só receber do cliente.',
+      existe: 'Não gerei outra. Veja com o caixa se ela foi autorizada e impressa.',
+      erro: motivo + (p.finalizado ? ' A venda já foi finalizada: veja a nota em Vendas > NFC-e antes de tentar de novo.' : ' O pedido ' + p.numero + ' continua em aberto na lista do caixa.'),
+      duvida: motivo + ' Clique em Conferir: se a nota já existir, a tela não gera outra.' }[p.nota];
+    const total = reais(totais(venda).total), formas = venda.pagamento.parcelas.map((x) => x.forma.nome + ' ' + reais(x.valor) + (x.vezes > 1 ? ' em ' + x.vezes + 'x' : '')).join(' + ');
+    const botao = (t, f, ok) => el('button', { type: 'button', class: ok ? 'ae-ok' : '', onclick: f }, t);
+    const tentar = !(p.nota === 'erro' && p.finalizado);
+    raiz.append(el('div', { class: 't3 ae-duas' }, el('div', { class: 'ae-esq' }, el('section', { class: 'tp-pronta', id: 't3-nota', role: 'status' }, el('h2', {}, titulo),
+      p.alerta && el('p', {}, el('strong', {}, p.alerta)), p.obs && el('p', {}, el('strong', {}, p.obs)), el('p', {}, texto), el('p', {}, 'Total: ', el('strong', {}, total), ' · ' + formas),
+      !['gerando', 'pronta', 'existe'].includes(p.nota) && el('div', { class: 'tp-botoes' }, tentar && botao({ '': 'Gerar NFC-e', erro: 'Tentar de novo', duvida: 'Conferir' }[p.nota], gerar, true), !p.nota && botao('Não, o caixa resolve', () => app.avancar())))), tabela(venda)));
+    setTimeout(() => { const b = raiz.querySelector('#t3-nota .ae-ok'); if (b) b.focus(); }, 0);
+  }
+  const presa = (venda, limpar) => { const p = venda.pedido; return !p ? '' : p.nota === 'gerando' ? 'Espere o Bling terminar a nota.' : limpar ? '' : 'O pedido ' + p.numero + ' já está no Bling. Clique em Próximo cliente. Para mudar esta venda, peça ao caixa.'; };
+  let gerando = false;
   let formas = null, vez = 0; // vez: descarta a resposta de uma tela que já foi fechada
   function montar(raiz, venda, bling, app) {
     const minha = ++vez;
+    redesenhar = () => { if (minha === vez) { raiz.replaceChildren(); montar(raiz, venda, bling, app); } };
+    if (venda.pedido) { perguntaNota(raiz, venda, bling, app); return undefined; }
     let dividindo = false, erroLista = '';
     if (!venda.pagamento) venda.pagamento = { parcelas: [], recebidoDinheiro: null, prazoConfirmado: false };
     const pg = venda.pagamento;
@@ -935,10 +976,19 @@
   let travado = false;
   let duvida = ''; // venda que o Bling recebeu mas não confirmou
   const impressao = (v) => JSON.stringify([v.vendedor, v.cliente, v.itens, v.desconto, v.pagamento]);
-  const enviado = (numero, alerta) => ({ ok: true, numero, msg: 'Pedido ' + numero + ' enviado para o caixa.' + (alerta ? ' ' + alerta : '') });
+  const textoEnviado = (p) => 'Pedido ' + p.numero + ' enviado para o caixa.' + (p.alerta ? ' ' + p.alerta : '');
+  // com o número interno do pedido dá para perguntar da nota; sem ele, termina como antes
+  function enviado(venda, bling, r) {
+    if (!r.id || !bling.gerarNota) return { ok: true, numero: r.numero, msg: textoEnviado(r) };
+    venda.pedido = { id: r.id, numero: r.numero, alerta: r.alerta || '', nota: '' };
+    setTimeout(redesenhar, 0);
+    return { ok: true, ficar: true, numero: r.numero };
+  }
   const SEM_CONFIRMACAO = 'O Bling não confirmou se salvou. Olhe a lista de pedidos do caixa antes de clicar em enviar de novo.';
 
   async function concluir(venda, bling) {
+    if (venda.pedido && gerando) return { ok: false, msg: 'Espere o Bling terminar a nota.' };
+    if (venda.pedido) return { ok: true, numero: venda.pedido.numero, msg: venda.pedido.nota === 'pronta' ? 'NFC-e do pedido ' + venda.pedido.numero + ' autorizada.' : textoEnviado(venda.pedido) };
     if (validar(venda).length) return { ok: false, msg: validar(venda)[0].msg, ajuda: 'pagamento' };
     if (duvida && bling.procurarPedido) { // a tentativa anterior ficou no ar: primeiro procura, não grava por cima
       const mesma = duvida === impressao(venda);
@@ -946,7 +996,7 @@
       try { achou = await comLimite(bling.procurarPedido(venda), LIMITE.procurar); } catch (e) { return { ok: false, msg: SEM_CONFIRMACAO, ajuda: 'nao-confirmou' }; }
       if (achou && achou.numero) {
         duvida = '';
-        if (mesma) return enviado(achou.numero, achou.alerta);
+        if (mesma) return enviado(venda, bling, achou);
         return { ok: false, msg: 'O pedido ' + achou.numero + ' já foi salvo antes da mudança que você fez. Avise o caixa para não cobrar os dois. Para enviar este também, clique de novo.', ajuda: 'nao-confirmou' };
       }
       duvida = '';
@@ -970,10 +1020,10 @@
     }
     if (!r || !r.numero) { duvida = impressao(venda); return { ok: false, msg: SEM_CONFIRMACAO, ajuda: 'nao-confirmou' }; }
     duvida = '';
-    return enviado(r.numero, r.alerta);
+    return enviado(venda, bling, r);
   }
 
-  AE.tela({ id: 'pagamento', titulo: 'Pagamento', rotulo: () => 'Enviar para o caixa', montar, validar, desmontar() { vez++; }, concluir });
+  AE.tela({ id: 'pagamento', titulo: 'Pagamento', rotulo: (v) => (v.pedido ? 'Próximo cliente' : 'Enviar para o caixa'), montar, validar, presa, desmontar() { vez++; }, concluir });
   AE.t3 = { tipoForma };
 })();
 
@@ -1144,6 +1194,14 @@ AE.ajuda([
     'Peça para o caixa olhar se o pedido chegou.',
     'Clique em "Enviar para o caixa". A tela primeiro procura o pedido, para não duplicar.',
     'O caixa recebeu e a tela não achou? Não envie de novo. Chame o responsável.'] },
+]);
+
+AE.ajuda([
+  { id: 'nota', titulo: 'Gerar a NFC-e ou deixar para o caixa?', alvo: '#t3-nota', passos: [
+    'Confira o total e a forma de pagamento antes. Depois da nota, a venda não muda mais.',
+    'Clique em "Gerar NFC-e". A nota sai na impressora do caixa.',
+    'Se o cliente ainda está em dúvida, clique em "Não, o caixa resolve".',
+    'O cliente desistiu depois da nota? Chame o responsável na hora para cancelar.'] },
 ]);
 
 AE.secao = 'proposta';
@@ -1642,6 +1700,7 @@ AE.secao = '';
 // ---------- ligação real com o Bling: buscas, proposta e pedido ----------
 // Usa os mesmos endereços que a tela do Frente de Caixa usa quando alguém digita. Não toca na venda aberta nem nos campos da página.
 // Grava a proposta comercial e o pedido em aberto. Não finaliza venda, não recebe e não emite nota: isso é do caixa.
+// A exceção é gerarNota: finaliza e emite a NFC-e, só depois do clique em "Gerar NFC-e".
 (function () {
   'use strict';
   const LIMITE = 10000, GUARDAR = 60000; // preço e estoque valem por 1 minuto
@@ -1795,14 +1854,17 @@ AE.secao = '';
   }
   const abertos = async () => { const c = cfg(), l = (await chamar('GET', '/list/open?' + new URLSearchParams({ idControleCaixa: c.idControleCaixa, idLoja: c.idLojaControleCaixa, idVendedor: (c.vendedor && c.vendedor.id) || 0, numeroMesa: 0 }), null, PDV)).data; return Array.isArray(l) ? l : Object.values(l || {}); };
   const confere = (g, v) => { const total = Math.round(Number(g.total) * 100), certo = AE.totais(v).total; return total === certo && g.itens.length === v.itens.length ? '' : 'Atenção: no Bling o pedido ficou com ' + g.itens.length + ' produto(s) e total de ' + AE.reais(total) + '. Confira com o caixa.'; };
-  async function salvarPedido(v) {
+  function montarPedido(v) {
     const c = cfg(), s = loja().state, t = AE.totais(v), hoje = new Date(), dia = iso(hoje), k = preparo;
     if (!k || k.itens.length !== v.itens.length) throw new Error('Faltou preparar os produtos. Clique de novo.');
-    const corpo = { data: dia, dataSaida: dia, dataPrevista: '', id: 0, idMagento: 0, numero: '', tipoOrigem: null, primeiraCompra: null, idCategoria: Number(k.contato.idCategoria) || 0, idListaPreco: s.priceList && s.priceList.enabled ? s.priceList.list.id : 0,
+    return { data: dia, dataSaida: dia, dataPrevista: '', id: 0, idMagento: 0, numero: '', tipoOrigem: null, primeiraCompra: null, idCategoria: Number(k.contato.idCategoria) || 0, idListaPreco: s.priceList && s.priceList.enabled ? s.priceList.list.id : 0,
       contato: k.contato, cpf_cnpj: k.contato.cpf_cnpj || '', tipoPessoa: k.contato.tipo, limiteCredito: k.contato.limiteCredito ? String(k.contato.limiteCredito).replace('.', ',') : 0,
       outrasDespesas: 0, desconto: din(t.desconto), observacoes: '', observacaoInterna: recado(v), mesa: { numero: 0, quantidadePessoas: '' }, transporte: { frete: 0, pesoBruto: '', fretePorConta: 'S' },
       vendedor: { id: v.vendedor.id, nome: v.vendedor.nome }, itens: k.itens, parcelas: parcelas(v, hoje), totalICMS: 0, totalIPI: 0, idControleCaixa: c.idControleCaixa, modulo: 'PDV', idDeposito: s.paymentInfo.idDeposito,
       hasPix: false, hasPos: false, isFinalizeSale: false, troco: 0, loja: { id: c.idLojaControleCaixa, unidadeNegocio: { id: c.idUnidadeNegocio } } };
+  }
+  async function salvarPedido(v) {
+    const corpo = montarPedido(v);
     const ja = new Set((await abertos()).map((x) => String(x.id)));
     let r;
     try { r = await chamar('POST', '', corpo, PDV); } catch (e) { if (e.nada) throw e; antes = ja; throw Object.assign(e, { incerto: true }); }
@@ -1822,13 +1884,58 @@ AE.secao = '';
     const idContato = v.cliente.tipo === 'consumidor' ? cfg().consumidorFinal.id : v.cliente.id;
     for (const x of (await abertos()).filter((a) => !antes.has(String(a.id)) && String(a.cliente && a.cliente.id) === String(idContato))) {
       const g = (await chamar('GET', '/' + x.id, null, PDV)).data;
-      if (String(g.vendedor && g.vendedor.id) === String(v.vendedor.id) && !confere(g, v)) return { numero: String(g.numero) };
+      if (String(g.vendedor && g.vendedor.id) === String(v.vendedor.id) && !confere(g, v)) return { id: g.id, numero: String(g.numero) };
     }
     return null;
   }
 
+  // ---------- finalizar e gerar a NFC-e ----------
+  // Os mesmos dois passos do botão "Finalizar venda" com "Gerar NFC-e" marcado: fecha o pedido e manda a nota para a SEFAZ.
+  // Sempre lê o pedido antes: se já tem nota, não gera outra; se alguém mexeu nele no caixa, não finaliza por cima.
+  const falha = (msg, mais) => Object.assign(new Error(msg), mais);
+  const lerPedido = async (id) => (await chamar('GET', '/' + id, null, PDV)).data;
+  const temNota = (g) => Number(g.notaFiscal && g.notaFiscal.id) > 0;
+  const JA_TEM = { nota: 'existe' }, ESPERA_NOTA = 180000; // depois de um pedido de nota sem resposta, só pede outra após 3 minutos sem aparecer nenhuma
+  async function gerarNota(v) {
+    const id = v.pedido.id, incerto = { incerto: true };
+    let g;
+    try { g = await lerPedido(id); } catch (e) { throw falha('Não consegui ler o pedido. ' + e.message, v.pedido.pediu ? incerto : {}); }
+    if (temNota(g)) return JA_TEM;
+    if (v.pedido.pediu && Date.now() - v.pedido.pediu < ESPERA_NOTA) throw falha('Ainda não apareceu nota neste pedido. Espere uns 3 minutos.', incerto);
+    if (Number(g.situacao && g.situacao.valor) === 0) {
+      await lancarInicio(v); await lancarItens(v);
+      const corpo = montarPedido(v), ps = g.parcelas || [];
+      const igual = !confere(g, v) && corpo.itens.every((x, i) => String(g.itens[i].produto.id) === x.produto.id && Number(g.itens[i].quantidade) === Number(x.quantidade)) && ps.length === corpo.parcelas.length && corpo.parcelas.every((x, i) => String(ps[i].formaPagamento.id) === x.formaPagamento.id && Math.round(ps[i].valor * 100) === Math.round(x.valor * 100));
+      if (!igual) throw falha('O pedido foi mudado no Bling depois do envio. Termine pelo caixa.');
+      corpo.id = g.id; corpo.numero = g.numero; corpo.tipoOrigem = g.tipoOrigem; corpo.observacoes = g.observacoes || ''; corpo.observacaoInterna = g.observacaoInterna || '';
+      corpo.itens.forEach((x, i) => { x.id = g.itens[i].id; }); corpo.parcelas.forEach((x, i) => { x.id = ps[i].id; });
+      corpo.actionfinalizeSale = 'createInvoice'; corpo.isFinalizeSale = true;
+      try { await chamar('PUT', '/' + id, corpo, PDV); } catch (e) { if (e.nada) throw falha('O Bling não finalizou a venda. ' + e.message); }
+      try { g = await lerPedido(id); } catch (e) { throw falha('O Bling não confirmou se finalizou a venda.', incerto); }
+      if (Number(g.situacao && g.situacao.valor) === 0) throw falha('O Bling não finalizou a venda.');
+      try { frenteCaixa.loadOpenOrders(); } catch (e) { /* a lista ao lado atualiza depois */ } // eslint-disable-line no-undef
+      if (temNota(g)) return JA_TEM;
+    } else if (Number(g.situacao && g.situacao.valor) !== 1) throw falha('O pedido não está mais em aberto no Bling. Confira com o caixa.', { finalizado: true });
+    let lote;
+    try { lote = (await chamar('GET', '/' + id + '/need-launch-lots', null, PDV)).data; } catch (e) { lote = null; }
+    if (lote && lote.needLaunchLots) throw falha('Um produto desta venda precisa do número do lote. Gere a nota no caixa.', { finalizado: true });
+    v.pedido.pediu = Date.now();
+    const d = await new Promise((ok) => {
+      const t = setTimeout(() => ok(null), 60000), s = loja().state;
+      try { window.xajax_gerarNFCe(id, s.paymentInfo.idDeposito, s.isContingenciaAtividada, (x) => { clearTimeout(t); ok(x); }); } catch (e) { clearTimeout(t); ok(null); }
+    });
+    if (!d || typeof d !== 'object') throw falha('O Bling não respondeu se a nota saiu.', incerto);
+    const ruins = Object.values(d.nroPedidosErro || {}), er = d.erros || {};
+    if (ruins.length) throw falha(texto((ruins[0] && ruins[0].msg) || 'O Bling não gerou a nota.'), { finalizado: true });
+    if (d.contingencia && d.contingencia.length) return { nota: 'pronta', obs: 'A SEFAZ está fora do ar e a nota saiu em contingência. Confira se o caixa imprimiu.' };
+    if (d.a3) throw falha('A nota precisa ser assinada com o certificado do caixa.', { finalizado: true });
+    if (er.rejeicao || er.msg) throw falha('A SEFAZ recusou: ' + texto(er.rejeicao + ' ' + er.msg) + '.', { finalizado: true });
+    if (!Number(d.id) && !d.linkImpressaoNfce) throw falha('O Bling respondeu sem dizer se a nota saiu.', incerto);
+    return { nota: 'pronta', recado: '' };
+  }
+
   AE.ponte({
-    lancarInicio, lancarItens, lancarPagamento: async () => {}, salvarPedido, procurarPedido,
+    gerarNota, lancarInicio, lancarItens, lancarPagamento: async () => {}, salvarPedido, procurarPedido,
     buscarVendedores: async (t) => (await procurar('vendedores', t)).map((v) => ({ id: v.id, nome: texto(v.value || v.label) })),
     buscarClientes: async (t) => (await procurar('contatos', t)).map((c) => ({ id: c.id, nome: texto(c.value || c.label), documento: texto(c.cnpj), telefone: '' })),
     // devolve logo os nomes; preço e estoque chegam em completar(), um produto por vez (o Bling não responde vários juntos)
@@ -1848,10 +1955,10 @@ AE.secao = '';
 
 // ---------- partida do beta ----------
 // Roda ao lado do script 3.0.3 e não mexe nele: só põe dois botões na página.
-// Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa receber e emitir a nota.
+// Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.13', el = AE.el;
+  const VERSAO = '4.0.0-beta.14', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
@@ -2238,7 +2345,7 @@ body:has(.ae-app) #ae-pdv-barra{display:none!important}
 #ae-guia button{width:auto;height:auto;min-height:0;margin-top:0;margin-left:0;margin-bottom:0;text-transform:none;letter-spacing:normal;float:none}
 `; document.head.append(css);
   const barra = el('div', { id: 'ae-beta-barra' }), faixa = el('div', { id: 'ae-beta-faixa', role: 'note' },
-    el('span', {}, 'BETA: a venda vai de verdade para o caixa e a proposta é salva no Bling. (beta ' + VERSAO.split('beta.')[1] + ')'), el('button', { type: 'button', onclick: fechar }, 'Fechar a tela nova'));
+    el('span', {}, 'BETA: a venda e a NFC-e daqui valem de verdade, e a proposta é salva no Bling. (beta ' + VERSAO.split('beta.')[1] + ')'), el('button', { type: 'button', onclick: fechar }, 'Fechar a tela nova'));
   function abrir() {
     if (document.querySelector('.ae-app')) return;
     const guia = document.getElementById('ae-guia'); if (guia) [...guia.querySelectorAll('button')].find((b) => b.textContent === 'Fechar').click();

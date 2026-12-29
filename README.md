@@ -1,14 +1,14 @@
-# Frente de Caixa América: beta 4.0.0-beta.13
+# Frente de Caixa América: beta 4.0.0-beta.14
 
 Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 
-- **O pedido é gravado no Bling e aparece na lista em aberto do caixa.** A proposta também é gravada. A tela não finaliza a venda, não recebe e não emite nota: isso continua no caixa.
+- **O pedido é gravado no Bling e aparece na lista em aberto do caixa.** A proposta também é gravada. Depois de enviar, a tela pergunta se é para gerar a NFC-e. Quem recebe do cliente continua sendo o caixa.
 - Pedido de treino precisa ser excluído depois no Bling. O nome do script ainda diz "só teste, não grava" para atualizar por cima da versão antiga em vez de criar outra.
 - Funciona **ao lado** do script 3.0.3, que continua ligado e igual. Dá para vender por ele a qualquer momento.
 
 ## Instalar ou atualizar (em cada computador)
 1. No Chrome da loja, que já tem o Tampermonkey, abra [este link de instalação](https://github.com/cafeinamata/frente-de-caixa/raw/claude/project-thread-3koygc/frente-de-caixa-beta.user.js).
-2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.13, e clique em **Instalar** (ou **Atualizar**, se já tiver um beta anterior).
+2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.14, e clique em **Instalar** (ou **Atualizar**, se já tiver um beta anterior).
    - Se a página não abrir: abra `frente-de-caixa-beta.user.js` aqui no GitHub e clique em **Copy raw file**. No ícone do Tampermonkey > **Painel**, clique no **+** ou, se já existir, no nome do **BETA** (não abra o 3.0.3). Apague tudo, cole e salve com Ctrl+S.
 3. Abra ou recarregue o Frente de Caixa do Bling. No alto, à direita, aparece um botão amarelo **BETA**, com as duas opções dentro.
 
@@ -40,6 +40,12 @@ Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 ## O que mudou no beta 7
 - As buscas de vendedor, cliente e produto, o preço, o estoque e as formas de pagamento vêm do Bling. É só leitura: nada é gravado.
 - Em janela pequena, o botão "Fechar o teste" fica à esquerda, longe da aba "Vendas do dia".
+
+## O que mudou no beta 14
+- Depois de enviar o pedido, a tela pergunta se é para **gerar a NFC-e**. No sim, ela finaliza a venda no Bling e emite a nota, que o Vigia NFC-e imprime no caixa. No não, o pedido fica em aberto na lista do caixa, como antes.
+- **A nota vale de verdade.** Se o cliente desistir depois dela, é preciso cancelar no Bling.
+- Se o Bling não responder, o botão Conferir procura a nota antes de pedir outra. Se alguém mudou o pedido no caixa, a tela não finaliza por cima.
+- Depois de enviado, o pedido não volta para edição na tela nova, para não sair em dobro.
 
 ## O que mudou no beta 13
 - **A venda agora é enviada de verdade**: o pedido fica em aberto no Bling, na lista do caixa, com vendedor, cliente, produtos, desconto e forma de pagamento.
