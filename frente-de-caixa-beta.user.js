@@ -97,13 +97,14 @@
         el('ol', { class: 'ae-passos' }, lista.map((id, i) => el('li', { 'aria-current': i === n ? 'step' : null, class: i < n ? 'ae-feito' : '' }, el('button', { type: 'button', disabled: ocupado, onclick: () => irAte(id) }, (telas[id] || {}).titulo || id)))),
         el('div', { class: 'ae-resumo' }, el('span', {}, [venda.vendedor && venda.vendedor.nome, venda.cliente && venda.cliente.nome].filter(Boolean).join(' · ')), el('strong', {}, reais(t.total))));
       const rotulo = tela && tela.rotulo ? tela.rotulo(venda) : 'Continuar';
+      const enviado = !!venda.pedido; // sem uso depois do envio: some, mas o lugar fica
       pe.replaceChildren(...[
         el('button', { type: 'button', onclick: () => app.ajuda() }, 'Ajuda (F1)'),
         opcoes.telaNormal && el('button', { type: 'button', onclick: opcoes.telaNormal }, 'Tela normal do Bling'),
-        (n > 0 || venda.vendedor || venda.itens.length > 0) && el('button', { type: 'button', id: 'ae-limpar', disabled: ocupado, onclick: limpar }, limpando ? 'Limpar mesmo?' : rotuloLimpar()),
+        el('button', { type: 'button', id: 'ae-limpar', class: enviado ? 'ae-some' : '', disabled: ocupado || enviado || !(n > 0 || venda.vendedor || venda.itens.length > 0), onclick: limpar }, limpando ? 'Limpar mesmo?' : rotuloLimpar()),
         opcoes.selo && el('span', { class: 'ae-selo' }, opcoes.selo),
         el('span', { class: 'ae-espaco' }),
-        n > 0 && el('button', { type: 'button', disabled: ocupado, onclick: voltar }, 'Voltar'),
+        el('button', { type: 'button', class: 'ae-voltar' + (enviado ? ' ae-some' : ''), disabled: ocupado || enviado || n === 0, onclick: voltar }, 'Voltar'),
         el('button', { type: 'button', class: 'ae-ok', id: 'ae-avancar', disabled: ocupado, onclick: avancar }, ocupado ? 'Aguarde…' : rotulo)].filter(Boolean));
     }
     function irPara(id) {
@@ -940,9 +941,8 @@
       desc.classList.toggle('ruim', !!p); desc.setAttribute('aria-invalid', String(!!p));
       const lin = (a, b, g) => el('div', { class: 't2-lin' + (g ? ' t2-g' : '') }, el('span', {}, a), el('span', {}, b));
       const ruim = venda.itens.some((i) => !qtdCerta(i.qtd)) || venda.desconto.valor < 0;
-      contas.replaceChildren(lin('Produtos', reais(t.subtotal)),
-        ...(t.desconto ? [lin('Desconto (' + numero(t.desconto * 100 / t.subtotal) + '%)', '− ' + reais(t.desconto))] : []),
-        lin(venda.tipo === 'orcamento' ? 'Total do orçamento' : 'Total', ruim ? 'confira' : reais(t.total), true));
+      // o total é o do canto; aqui só o que ele não explica
+      contas.replaceChildren(...(ruim ? [lin('Total', 'confira', true)] : t.desconto ? [lin('Produtos', reais(t.subtotal)), lin('Desconto (' + numero(t.desconto * 100 / t.subtotal) + '%)', '− ' + reais(t.desconto))] : []));
     }
 
     if (venda.desconto.valor > 0) desc.value = semPonto(modo === 'pct' ? venda.desconto.valor : (venda.desconto.valor / 100).toFixed(2));
@@ -1071,10 +1071,10 @@
     const total = reais(totais(venda).total), formas = venda.pagamento.parcelas.map((x) => x.forma.nome + ' ' + reais(x.valor) + (x.vezes > 1 ? ' em ' + x.vezes + 'x' : '')).join(' + ');
     const botao = (t, f, ok) => el('button', { type: 'button', class: ok ? 'ae-ok' : '', onclick: f }, t);
     const tentar = !(p.nota === 'erro' && p.finalizado);
-    raiz.append(el('div', { class: 't3 ae-duas' }, el('div', { class: 'ae-esq' }, el('section', { class: 'tp-pronta', id: 't3-nota', role: 'status' }, el('h2', {}, titulo),
+    raiz.append(el('div', { class: 't3 ae-duas' }, el('div', { class: 'ae-esq' }, el('section', { class: 'tp-pronta' + (p.nota === 'ncm' ? '' : ' t3-grande'), id: 't3-nota', role: 'status' }, el('h2', {}, titulo),
       p.alerta && el('p', {}, el('strong', {}, p.alerta)), p.obs && el('p', {}, el('strong', {}, p.obs)), p.nota === 'ncm' && motivo && el('p', {}, el('strong', {}, motivo)), el('p', {}, texto),
       p.nota === 'ncm' && el('div', { class: 't3-ncm' }, p.faltam.map((f, i) => campoNcm(f, i))),
-      el('p', {}, 'Total: ', el('strong', {}, total), ' · ' + formas),
+      el('p', { class: 't3-pago' }, el('strong', {}, total), ' ', el('span', {}, formas.includes(' + ') || / em \d+x$/.test(formas) ? formas : venda.pagamento.parcelas[0].forma.nome)),
       !['gerando', 'pronta', 'existe'].includes(p.nota) && el('div', { class: 'tp-botoes' }, tentar && botao({ '': 'Gerar NFC-e', ncm: 'Usar este NCM e gerar NFC-e', erro: 'Tentar de novo', duvida: 'Conferir' }[p.nota], p.nota === 'ncm' ? corrigir : gerar, true), (!p.nota || p.nota === 'ncm') && botao('Não, o caixa resolve', () => app.avancar())))), tabela(venda)));
     AE.notaEm = Date.now(); // logo depois de aparecer, um Enter a mais não gera nota
     setTimeout(() => { const b = raiz.querySelector('#t3-nota .ae-ok'); if (b) b.focus(); }, 0);
@@ -1090,7 +1090,7 @@
     if (!venda.pagamento) venda.pagamento = { parcelas: [], recebidoDinheiro: null, prazoConfirmado: false };
     const pg = venda.pagamento;
     const pagar = el('div', { class: 't3-pagar' });
-    raiz.append(el('div', { class: 't3 ae-duas' }, el('div', { class: 'ae-esq' }, blocoTotais(venda), pagar), tabela(venda)));
+    raiz.append(el('div', { class: 't3 ae-duas' }, el('div', { class: 'ae-esq' }, [blocoTotais(venda), pagar].filter(Boolean)), tabela(venda)));
 
     const mudou = () => { app.avisar(''); app.mudou(); };
     function focar(sel) { const e = pagar.querySelector(sel); if (e) { e.focus(); if (e.select) e.select(); } }
@@ -1117,13 +1117,29 @@
     }
     function troco() {
       const d = emDinheiro(pg), r = pg.recebidoDinheiro;
-      return Number.isInteger(r) && r >= d ? 'Troco: ' + reais(r - d) : '';
+      if (!Number.isInteger(r) || !d) return [];
+      return [el('span', {}, r < d ? 'Ainda falta' : 'Troco'), ' ', el('b', {}, reais(Math.abs(r - d)))];
+    }
+    // valor certo e as notas que o cliente costuma entregar
+    const cedulas = (d) => [...new Set([500, 1000, 2000, 5000, 10000, 20000].map((x) => (x >= 5000 ? Math.ceil(d / x) * x : x)))].filter((x) => x > d).sort((a, b) => a - b).slice(0, 3);
+    let notasDe = null;
+    function pintarTroco() {
+      const t = pagar.querySelector('.t3-troco'), c = pagar.querySelector('.t3-cedulas'); if (!t || !c) return;
+      const d = emDinheiro(pg), r = pg.recebidoDinheiro;
+      if (notasDe !== d) {
+        notasDe = d;
+        c.replaceChildren(...(d > 0 ? [d, ...cedulas(d)] : []).map((x, i) => el('button', { type: 'button', 'data-valor': String(x), onclick: () => {
+          pg.recebidoDinheiro = x; pagar.querySelector('#t3-recebido').value = paraCampo(x); recalcular(); mudou();
+        } }, i ? reais(x).replace(',00', '') : 'Valor certo')));
+      }
+      c.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.valor) === r)));
+      t.replaceChildren(...troco()); t.classList.toggle('t3-falta', Number.isInteger(r) && r < d);
     }
     // atualiza o que é calculado sem recriar o campo em que a pessoa está digitando
     function recalcular() {
-      const l = pg.parcelas, u = pagar.querySelector('#t3-valor-' + (l.length - 1)), t = pagar.querySelector('.t3-troco');
+      const l = pg.parcelas, u = pagar.querySelector('#t3-valor-' + (l.length - 1));
       if (u && l.length > 1) u.value = l[l.length - 1].valor > 0 ? paraCampo(l[l.length - 1].valor) : '0,00';
-      if (t) t.textContent = troco();
+      pintarTroco();
     }
     const campo = (nome, ctrl) => el('label', { class: 'ae-campo t3-campo' }, nome, ctrl);
     function parcela(x, i) {
@@ -1157,17 +1173,18 @@
       }
       l.forEach((x, i) => partes.push(parcela(x, i)));
       if (emDinheiro(pg) || l.some((x) => tipo(x) === 'dinheiro')) {
-        partes.push(el('div', { class: 't3-linha' },
+        partes.push(el('div', { class: 't3-linha t3-dinheiro' },
           campo('Recebido em dinheiro (opcional)', el('input', { id: 't3-recebido', inputMode: 'decimal', autocomplete: 'off', placeholder: '0,00', value: paraCampo(pg.recebidoDinheiro),
             oninput: (e) => { pg.recebidoDinheiro = lerValor(e.target.value); recalcular(); mudou(); } })),
-          el('strong', { class: 't3-troco', 'aria-live': 'polite' }, troco())));
+          el('div', { class: 't3-cedulas', role: 'group', 'aria-label': 'Quanto o cliente entregou' }),
+          el('p', { class: 't3-troco', 'aria-live': 'polite' })));
       }
       if (l.some((x) => tipo(x) === 'prazo')) {
         partes.push(el('label', { class: 't3-check' }, el('input', { type: 'checkbox', id: 't3-prazo', checked: !!pg.prazoConfirmado, onchange: (e) => { pg.prazoConfirmado = e.target.checked; mudou(); } }), 'O cliente já fez pelo menos 2 compras na loja'));
       }
       if (dividindo) partes.push(el('button', { type: 'button', onclick: () => { dividindo = false; desenhar(); focar('button'); } }, 'Não dividir'));
       else if (formas && l.length && l.length < formas.length) partes.push(el('button', { type: 'button', class: 't3-dividir', onclick: () => { dividindo = true; desenhar(); focar('.t3-formas button:not(:disabled)'); } }, 'Dividir com outra forma'));
-      pagar.replaceChildren(...partes.filter(Boolean));
+      pagar.replaceChildren(...partes.filter(Boolean)); notasDe = null; pintarTroco();
     }
     async function carregar() {
       erroLista = ''; formas = null; desenhar();
@@ -1186,11 +1203,11 @@
     return carregar();
   }
 
-  // mesmos blocos do Bling: "Totais" à esquerda e a lista de produtos à direita
+  // à esquerda o desconto, se houver; à direita a lista de produtos
   function blocoTotais(venda) {
-    const t = totais(venda), caixa = (nome, valor) => el('div', { class: 'ae-valor' }, el('span', {}, nome), el('strong', {}, valor));
-    return el('section', { class: 't3-totais' }, el('h2', {}, 'Totais'), el('div', { class: 't3-tres' },
-      caixa('Sub total', paraCampo(t.subtotal)), caixa('Desconto', paraCampo(t.desconto)), caixa('Total da venda', paraCampo(t.total))));
+    const t = totais(venda), lin = (a, b) => el('div', { class: 't2-lin' }, el('span', {}, a), el('span', {}, b));
+    if (!t.desconto) return null; // sem desconto, o total do canto já diz tudo
+    return el('section', { class: 't3-totais' }, lin('Produtos', reais(t.subtotal)), lin('Desconto', '− ' + reais(t.desconto)));
   }
   function tabela(venda) {
     const th = (t, num) => el('th', { class: num ? 'ae-num' : '' }, t), td = (t) => el('td', { class: 'ae-num' }, t);
@@ -2815,9 +2832,6 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 .ae-app .ae-opcoes button{min-height:62px;border:1px solid var(--ae-linha);color:var(--ae-tinta);box-shadow:0 1px 3px #0001}
 .ae-app .ae-opcoes button[aria-pressed="true"]{border-color:var(--ae-verde);background:var(--ae-verde);color:#fff}
 .ae-app th{font-size:15px}.ae-app td{font-size:15px;border-color:#E1E5EA}
-.ae-valor{display:flex;flex-direction:column;gap:6px;min-width:0}
-.ae-valor span{font-size:14px;font-weight:600}
-.ae-valor strong{padding:7px 12px;border:1px solid var(--ae-linha);border-radius:7px;background:var(--ae-fundo);font-size:21px;font-weight:800}
 @media(max-width:800px){.ae-app{display:flex}.ae-app::before{flex:none}.ae-resumo span{display:none}.ae-resumo strong{order:3;align-self:flex-end;padding:6px 14px}.ae-passos{align-self:stretch;padding:10px 14px;order:0}.ae-corpo{order:1}.ae-aviso{order:2}.ae-pe{order:4;padding:10px 14px}.ae-duas{grid-template-columns:minmax(0,1fr);height:auto}.ae-esq{margin:0}.ae-dir{border:0}.ae-corpo>:not(.ae-duas){padding:16px}}
 
 .ae-vazio{margin:0;padding:22vh 16px 0;color:var(--ae-suave);text-align:center}
@@ -2928,7 +2942,6 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 .ae-app .t2-libera .t2-link{min-height:40px;margin-top:4px;border:0;background:none;text-decoration:underline;font-weight:500;font-size:15px}
 @media(max-width:620px){.t2-item{grid-template-columns:minmax(0,1fr) auto}.t2-cabeca{display:none}.t2-item>:first-child{grid-column:1/-1}.t2-item>:last-child{grid-column:1/-1;justify-self:start}}
 
-.t3-tres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 .t3-pagar>*+*{margin-top:14px}
 .ae-app .t3-formas{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
 .ae-app .t3-formas button{padding:8px 14px}
@@ -2938,7 +2951,14 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 .ae-app .t3-campo{margin:0}
 .t3-campo input,.t3-campo select{width:126px}
 .t3-campo input[readonly]{background:var(--ae-fundo)}
-.t3-troco{font-size:20px}
+/* o campo e os botões das notas na mesma linha; o troco embaixo, grande */
+.t3-cedulas{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 250px}
+.ae-app .t3-cedulas button{min-height:44px;padding:0 14px}
+.ae-app.am .t3-cedulas button[aria-pressed=true],.ae-app.am .t3-cedulas button[aria-pressed=true]:hover:not(:disabled){border-color:#232527;background:#232527;color:#fff}
+.t3-troco{flex:1 1 100%;display:flex;align-items:baseline;gap:12px;margin:0;font-size:18px;font-weight:600}
+.t3-troco:empty{display:none}
+.t3-troco b{font:700 44px/1.1 var(--am-titulo,inherit)}
+.t3-falta b{color:#B01016}
 .t3-check{display:flex;gap:12px;align-items:center;font-weight:600}
 .ae-app .t3-check input{width:24px;height:24px;min-height:0}
 
@@ -3014,7 +3034,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 .ae-app.am .t1-marcado b{font-family:var(--am-titulo);font-weight:600}
 .ae-app.am input:focus,.ae-app.am textarea:focus,.ae-app.am select:focus{border-color:var(--am-preto)}
 .ae-app.am .t1-lista li[aria-selected="true"],.am .t2-op:hover,.am .t2-op[aria-selected=true]{background:#FFF3CF}
-.am .t2-tot,.am .t2-g,.am .ae-valor strong,.am .t2-op strong{font-family:var(--am-titulo);font-weight:600}
+.am .t2-tot,.am .t2-g,.am .t2-op strong{font-family:var(--am-titulo);font-weight:600}
 .ae-app.am .t2-item [data-tirar]{border-color:transparent;background-color:transparent;color:#B01016}
 .ae-app.am .t2-modos button[aria-pressed=true]{background:var(--am-preto);border-color:var(--am-preto);color:#fff}
 .ae-app.am button.ae-ok{border-color:var(--am-preto);background:var(--am-preto);color:#fff}
@@ -3063,6 +3083,16 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 
 
 .am .ae-pe{border-color:#DDE0E2;background:#fff}
+.ae-pe .ae-some{visibility:hidden}
+/* largura fixa: o botão vermelho não anda quando o texto muda */
+@container am (min-width:1280px){.ae-app.am .ae-pe #ae-limpar{width:178px;padding:0}.ae-app.am .ae-pe #ae-avancar{width:236px;padding:0}}
+@container am (max-width:1279px){.ae-selo{display:none}.am .ae-pe{gap:7px;padding:0 12px}.ae-app.am .ae-pe button{padding:0 9px;font-size:14px}.ae-app.am .ae-pe #ae-limpar{width:128px;padding:0}.ae-app.am .ae-pe #ae-avancar{width:178px;min-width:0;padding:0;font-size:15px}.am .ae-resumo strong{padding-left:32px;font-size:30px}}
+.ae-app.am .tp-pronta.t3-grande{display:flex;flex-direction:column;justify-content:center;min-height:min(430px,58vh);padding:26px 30px}
+.ae-app.am .t3-grande h2{margin:0 0 10px;font-size:30px;line-height:1.2}
+.am .t3-grande p{margin:0 0 14px;font-size:18px}
+.am .t3-grande .t3-pago strong{margin-right:8px;font:700 44px/1.1 var(--am-titulo)}
+.am .t3-grande .tp-botoes{margin:12px 0 0}
+.ae-app.am .t3-grande .tp-botoes button{flex:1 1 200px;min-height:68px;font-size:19px}
 .ae-app.am .ae-pe button{min-height:48px}
 .ae-app.am .ae-pe button:first-child{border-color:transparent;background:none}
 .ae-app.am #ae-avancar{position:relative;overflow:hidden;min-width:228px;border-color:#5C6166;background:#5C6166;color:#fff;font-size:16px}
@@ -3119,7 +3149,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 .ae-app.am .ae-pe button{min-height:42px}.am .ae-resumo strong{font-size:31px}
 .ae-app.am .ae-opcoes{gap:7px}.ae-app.am .ae-opcoes button{min-height:56px;padding-top:5px;padding-bottom:5px}
 .am .ae-opcoes button small{font-size:13px;line-height:1.2}
-.am .t3-pagar>*+*{margin-top:8px}.am .ae-valor{gap:3px}.am .ae-valor strong{padding:3px 12px;font-size:18px}
+.am .t3-pagar>*+*{margin-top:8px}
 .ae-app.am .t2-busca input{height:42px}.am .t2-rot{margin-bottom:3px}.am .t2-recado{margin:5px 0}.am .t2-lado{padding-top:8px}
 .am .t2-modos{margin-bottom:5px}.am .t2-modos~div{margin-top:5px}.am .t2-lin{padding:2px 0}.am .t2-g{margin-top:3px;padding-top:5px;font-size:20px}
 .am .ae-vazio,.am .t2-vazio,.am .am-festa{min-height:270px}.am-lampada{min-height:170px}

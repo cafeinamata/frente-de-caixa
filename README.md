@@ -43,6 +43,10 @@ Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 
 ## O que mudou no beta 38
 - A luminária do lado direito virou uma lâmpada de filamento ST64 pendurada pelo fio. Ao escolher o vendedor, o filamento esquenta, a luz abre e a lâmpada balança. É só enfeite: não segura a venda e fica parada com "reduzir movimento" ligado.
+- Os botões de baixo não mudam mais de lugar: **Limpar venda** e **Voltar** ficam sempre no mesmo ponto, apagados quando não servem.
+- **Troco grande** no pagamento em dinheiro, com botões do valor certo e das notas. Se o valor não cobre, mostra quanto falta.
+- A pergunta da NFC-e no fim ficou maior, com o total em destaque. Limpar e Voltar somem depois que o pedido foi enviado.
+- O total aparece só no canto de baixo. Produtos e desconto aparecem quando houver desconto.
 
 ## O que mudou no beta 37
 - **Imprimir para o cliente?** A pergunta agora vem antes de salvar o orçamento. No sim, a proposta leva uma marca na observação interna e o **Vigia de Propostas** (`vigia-propostas.user.js`) imprime a folha do Bling no BALCAOFE, venha ela do balcão ou do caixa. No não, só salva.
