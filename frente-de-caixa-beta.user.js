@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.33
+// @version      4.0.0-beta.34
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -25,7 +25,7 @@
     liberacao: null,        // { retrato, pct, em }: senha do gerente para passar do limite de desconto; só a tela 2 mexe
     pagamento: null,        // { parcelas: [{ forma: { id, nome }, valor (centavos), dias }], recebidoDinheiro (centavos) }
     proposta: null,         // { validadeDias, observacao, pagamentoTexto }
-    daProposta: null,       // { id, numero, fora: [nomes], extra (centavos) }: venda gerada no histórico de propostas. Os itens dela têm precoProposta, precoHoje e usaHoje
+    daProposta: null,       // { id, numero, fora: [nomes], extra (centavos) }: venda gerada no histórico de propostas. Os itens dela têm precoProposta
     numero: '',             // número que o Bling devolveu
     gravando: false,        // true enquanto o Bling está sendo escrito
   });
@@ -579,7 +579,7 @@
     const recado = el('div', { class: 't2-recado', role: 'status' });
     const quantos = el('div', { class: 't2-quantos', id: 't2-quantos', role: 'group', hidden: true });
     let pergunta = null; // { item, base }: base é o que já estava na venda
-    const origem = el('section', { class: 't2-origem', id: 't2-origem', 'aria-label': 'Proposta desta venda', hidden: true });
+    const origem = el('section', { class: 't2-origem', id: 't2-origem', 'aria-label': 'Diferença da proposta', hidden: true });
     const itensEl = el('div');
     const MODOS = [['fechar', 'Fechar por'], ['pct', '%'], ['valor', 'R$']];
     const botoes = MODOS.map(([m, t]) => el('button', { type: 'button', 'data-modo': m, 'aria-label': { fechar: 'Fechar por um valor', pct: 'Desconto em porcentagem', valor: 'Desconto em reais' }[m], onclick: () => trocarModo(m) }, t));
@@ -850,39 +850,24 @@
     }
     function pintarItens() { itensEl.replaceChildren(...(venda.itens.length ? [el('div', { class: 't2-item t2-cabeca', 'aria-hidden': 'true' }, ...['Produto', 'Qtde.', 'Sub Total', 'Ações'].map((x) => el('span', {}, x))), ...venda.itens.map(linha)] : [el('div', { class: 't2-vazio' }, 'Nenhum produto ainda. Passe o leitor ou digite o nome no campo ao lado.')])); }
 
-    // ---------- venda que veio de uma proposta: vale o preço combinado, e o de hoje aparece ao lado ----------
-    const mudouDesdeAProposta = (i) => i.precoProposta != null && i.precoHoje > 0 && i.precoHoje !== i.precoProposta;
-    async function conferirPrecos() {
+    // ---------- venda que veio de uma proposta: vale o preço combinado, sem escolha na tela (Alisson, 30/12) ----------
+    // só busca o estoque de hoje, para o aviso de falta de cada produto
+    async function conferirEstoque() {
       if (!venda.conferirPrecos || !bling.produtoPorId || !venda.itens.length) return;
-      esperando++; dizer('Conferindo os preços no Bling…');
-      let falhou = false;
       for (const i of [...venda.itens]) {
         if (i.precoProposta == null) continue;
-        let p; try { p = await comLimite(bling.produtoPorId({ id: i.idProduto, codigo: i.codigo, nome: i.nome }).completar(true)); } catch (e) { falhou = true; }
+        let p; try { p = await comLimite(bling.produtoPorId({ id: i.idProduto, codigo: i.codigo, nome: i.nome }).completar(true)); } catch (e) { return; }
         if (!vivo) return;
-        if (falhou) break;
-        i.precoHoje = Math.round(Number(p.preco) || 0); i.estoque = p.estoque == null ? null : Number(p.estoque);
+        i.estoque = p.estoque == null ? null : Number(p.estoque);
       }
-      esperando--; if (!falhou) venda.conferirPrecos = false;
-      app.mudou(); pintarOrigem(); if (!itensEl.contains(document.activeElement)) pintarItens();
-      const outros = venda.itens.some(mudouDesdeAProposta);
-      if (!pergunta) dizer(falhou ? 'Não consegui conferir todos os preços agora. A venda está com os da proposta.' : outros ? '' : 'Preços conferidos: os da proposta são os de hoje.', !falhou);
+      venda.conferirPrecos = false; app.mudou(); if (!itensEl.contains(document.activeElement)) pintarItens();
     }
-    // venda gerada de uma proposta: fica com o preço combinado, e a pessoa troca pelo de hoje se quiser
+    // só aparece se a venda não ficou igual à proposta
     function pintarOrigem() {
-      const o = venda.daProposta, l = venda.itens.filter((i) => i.precoProposta != null);
-      origem.hidden = !o || !(l.length || o.fora.length); if (origem.hidden) { origem.replaceChildren(); return; }
-      const m = l.filter(mudouDesdeAProposta), todos = m.length > 1 && m.some((i) => !i.usaHoje);
-      const usar = (itens, hoje) => { itens.forEach((i) => { i.usaHoje = hoje; i.preco = hoje ? i.precoHoje : i.precoProposta; }); dizer(listaMudou().trim()); pintarItens(); pintarOrigem(); };
-      origem.replaceChildren(...[el('b', {}, 'Veio da proposta ' + o.numero),
+      const o = venda.daProposta; origem.hidden = !o || !(o.fora.length || o.extra > 0);
+      origem.replaceChildren(...(origem.hidden ? [] : [
         o.fora.length > 0 && el('p', { class: 't2-alerta' }, 'Ficou de fora, porque não tem cadastro de produto no Bling: ' + o.fora.join('; ') + '.'),
-        o.extra > 0 && el('p', { class: 't2-alerta' }, 'A proposta soma ' + reais(o.extra) + ' além dos produtos (frete ou outra despesa). Esse valor não entrou na venda.'),
-        m.length > 0 && el('p', {}, m.length === 1 ? 'Um produto tem outro preço hoje:' : m.length + ' produtos têm outro preço hoje:'),
-        m.length > 0 && el('ul', {}, m.map((i) => el('li', {}, el('span', {}, i.nome),
-          el('span', { class: 't2-modos', role: 'group', 'aria-label': 'Preço de ' + i.nome },
-            el('button', { type: 'button', 'aria-pressed': String(!i.usaHoje), onclick: () => usar([i], false) }, 'Proposta ' + reais(i.precoProposta)),
-            el('button', { type: 'button', 'aria-pressed': String(!!i.usaHoje), onclick: () => usar([i], true) }, 'Hoje ' + reais(i.precoHoje)))))),
-        todos && el('button', { type: 'button', class: 't2-link', onclick: () => usar(m, true) }, 'Usar o preço de hoje em todos')].filter(Boolean));
+        o.extra > 0 && el('p', { class: 't2-alerta' }, 'A proposta soma ' + reais(o.extra) + ' além dos produtos (frete ou outra despesa). Esse valor não entrou na venda.')].filter(Boolean)));
     }
 
     // ---------- desconto ----------
@@ -962,7 +947,7 @@
 
     if (venda.desconto.valor > 0) desc.value = semPonto(modo === 'pct' ? venda.desconto.valor : (venda.desconto.valor / 100).toFixed(2));
     else if (venda.desconto.valor < 0) venda.desconto = { tipo: 'valor', valor: 0 };
-    pintarItens(); pintarContas(); pintarOrigem(); busca.focus(); conferirPrecos();
+    pintarItens(); pintarContas(); pintarOrigem(); busca.focus(); conferirEstoque();
   }
 
   AE.tela({
@@ -2584,7 +2569,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
       // desconto no item ou preço com mais de 2 casas: arredonda para cima e a diferença vira desconto na venda
       const preco = Math.ceil(total > 0 && qtd > 0 && Math.round(valor * qtd) > total ? Number((total / qtd).toPrecision(12)) : valor);
       const igual = itens.find((x) => x.idProduto === i.idProduto && x.preco === preco);
-      if (igual) igual.qtd = Number((igual.qtd + qtd).toFixed(4)); else itens.push({ idProduto: i.idProduto, codigo: i.codigo, nome: i.nome, unidade: i.unidade, preco, precoProposta: preco, precoHoje: null, usaHoje: false, qtd, estoque: null });
+      if (igual) igual.qtd = Number((igual.qtd + qtd).toFixed(4)); else itens.push({ idProduto: i.idProduto, codigo: i.codigo, nome: i.nome, unidade: i.unidade, preco, precoProposta: preco, qtd, estoque: null });
     });
     const soma = AE.totais({ itens }).subtotal, dif = cent(d.total) > 0 ? soma - certo : 0;
     const avulso = !d.idCliente || simples(d.cliente) === 'consumidor final';
@@ -2697,7 +2682,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.33', el = AE.el;
+  const VERSAO = '4.0.0-beta.34', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
@@ -2867,10 +2852,6 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 .ae-app .t2-quantos p{min-height:22px;margin:0;color:var(--ae-suave);font-weight:600}.ae-app .t2-quantos p.t2-alerta{color:#8A4B00}
 .ae-app .t2-origem{max-height:36vh;overflow:auto;margin:8px 0;padding:8px 14px;border:1px solid #E2C36B;border-radius:6px;background:#FFF6DC}
 .t2-origem p{margin:4px 0 0}.t2-origem .t2-alerta{color:#8A4B00;font-weight:600}
-.t2-origem ul{margin:0;padding:0;list-style:none}.t2-origem li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:6px 0}.t2-origem li+li{border-top:1px solid #EBD9A4}
-.t2-origem li>span:first-child{flex:1 1 180px;font-weight:600}
-.ae-app .t2-origem .t2-modos{margin:0}.ae-app .t2-origem .t2-modos button{min-height:38px}
-.ae-app .t2-origem .t2-link{min-height:0;padding:4px 0;border:0;background:none;text-decoration:underline}
 .t2-item{display:grid;grid-template-columns:minmax(0,1fr) 150px 92px 66px;gap:10px;align-items:center;padding:12px 0;border-top:1px solid var(--ae-linha)}
 .t2-item b{display:block}
 .t2-cabeca{border:0;padding:6px 0 10px;font-weight:700}.t2-cabeca span:nth-child(n+2){text-align:center}

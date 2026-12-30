@@ -1,4 +1,4 @@
-# Frente de Caixa América: beta 4.0.0-beta.33
+# Frente de Caixa América: beta 4.0.0-beta.34
 
 Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 
@@ -8,7 +8,7 @@ Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 
 ## Instalar ou atualizar (em cada computador)
 1. No Chrome da loja, que já tem o Tampermonkey, abra [este link de instalação](https://github.com/cafeinamata/frente-de-caixa/raw/claude/project-thread-3koygc/frente-de-caixa-beta.user.js).
-2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.33, e clique em **Instalar** (ou **Atualizar**, se já tiver um beta anterior).
+2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.34, e clique em **Instalar** (ou **Atualizar**, se já tiver um beta anterior).
    - Se a página não abrir: abra `frente-de-caixa-beta.user.js` aqui no GitHub e clique em **Copy raw file**. No ícone do Tampermonkey > **Painel**, clique no **+** ou, se já existir, no nome do **BETA** (não abra o 3.0.3). Apague tudo, cole e salve com Ctrl+S.
 3. Abra ou recarregue o Frente de Caixa do Bling. No alto, à direita, aparece um botão amarelo **BETA**, com as duas opções dentro.
 
@@ -41,11 +41,14 @@ Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 - As buscas de vendedor, cliente e produto, o preço, o estoque e as formas de pagamento vêm do Bling. É só leitura: nada é gravado.
 - Em janela pequena, o botão "Fechar o teste" fica à esquerda, longe da aba "Vendas do dia".
 
+## O que mudou no beta 34
+- Na venda gerada de uma proposta saiu o quadro "Veio da proposta" com a escolha entre o preço dela e o de hoje. Vale sempre o preço da proposta. Só aparece aviso se um item ficou de fora ou se a proposta tinha frete.
+
 ## O que mudou no beta 33
 Feito sobre o beta 22, com o mesmo visual. Os betas 30 a 32, de visual novo, foram para a loja em 30/12 e voltaram: o pessoal se confundiu mais com eles.
 
 - **Quantas unidades?** Ao colocar um produto, a tela pergunta a quantidade. O produto já entra com 1, e o leitor segue sem responder. Na Pesquisa avançada não pergunta: cada clique soma 1.
-- **Gerar venda**, no histórico de propostas: abre a venda com vendedor, cliente, produtos, quantidades e desconto. Vale o preço da proposta; se o de hoje for outro, aparecem os dois para escolher. Se já houver uma venda na tela, pede para terminar ou limpar antes. Item sem cadastro de produto fica de fora, e a tela avisa.
+- **Gerar venda**, no histórico de propostas: abre a venda com vendedor, cliente, produtos, quantidades e desconto. Vale o preço da proposta. Se já houver uma venda na tela, pede para terminar ou limpar antes. Item sem cadastro de produto fica de fora, e a tela avisa.
 - O pedido leva "Veio da proposta N" na observação interna. O Bling não marca a proposta como vendida: só o computador que gerou a venda avisa se tentarem de novo.
 - **Mais segurança.** O Enter do leitor, ou um Enter a mais logo depois de enviar, não gera a NFC-e.
 
