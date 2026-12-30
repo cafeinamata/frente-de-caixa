@@ -1188,8 +1188,8 @@
     }
     async function carregar() {
       erroLista = ''; formas = null; desenhar();
-      let lista = null, erro = '';
-      try { lista = await bling.formasPagamento(); } catch (e) { erro = (e && e.message) || ''; }
+      let lista = null, erro = ''; // boleto fica de fora do balcão (pedido da loja); o cadastro do Bling não muda
+      try { lista = (await bling.formasPagamento()).filter((f) => !/boleto/i.test(f.nome)); } catch (e) { erro = (e && e.message) || ''; }
       if (minha !== vez) return;
       if (!lista || !lista.length) erroLista = erro || 'O Bling não mostrou nenhuma forma de pagamento.';
       else {
@@ -1458,7 +1458,8 @@ AE.ajuda([
     'Clique em "Dividir com outra forma" e escolha a segunda.',
     'Digite o valor da primeira. A tela calcula o que falta na segunda.',
     'Errou? Clique em "Tirar" e escolha de novo.'] },
-  { id: 'a-prazo', titulo: 'O cliente quer boleto ou pagar a prazo', alvo: '#t3-prazo', passos: [
+  { id: 'a-prazo', titulo: 'O cliente quer pagar a prazo', alvo: '#t3-prazo', passos: [
+    'Boleto não aparece nesta tela. Se o cliente pedir, chame o responsável.',
     'Só vale a partir da 3ª compra. Antes disso, o pagamento é à vista.',
     'O cliente precisa ter cadastro. Se está como Consumidor Final, volte para a primeira tela.',
     'Coloque em quantos dias vence e marque a confirmação.',

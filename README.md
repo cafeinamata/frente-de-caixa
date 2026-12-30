@@ -46,6 +46,7 @@ Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 - Os botões de baixo não mudam mais de lugar: **Limpar venda** e **Voltar** ficam sempre no mesmo ponto, apagados quando não servem.
 - **Troco grande** no pagamento em dinheiro, com botões do valor certo e das notas. Se o valor não cobre, mostra quanto falta.
 - A pergunta da NFC-e no fim ficou maior, com o total em destaque. Limpar e Voltar somem depois que o pedido foi enviado.
+- **Boleto** não aparece mais entre as formas de pagamento da tela nova. O cadastro do Bling não muda.
 - O total aparece só no canto de baixo. Produtos e desconto aparecem quando houver desconto.
 
 ## O que mudou no beta 37
