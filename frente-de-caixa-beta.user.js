@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.30
+// @version      4.0.0-beta.32
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -25,6 +25,7 @@
     liberacao: null,        // { retrato, pct, em }: senha do gerente para passar do limite de desconto; só a tela 2 mexe
     pagamento: null,        // { parcelas: [{ forma: { id, nome }, valor (centavos), dias }], recebidoDinheiro (centavos) }
     proposta: null,         // { validadeDias, observacao, pagamentoTexto }
+    daProposta: null,       // { id, numero, fora: [nomes], extra (centavos) }: venda gerada no histórico de propostas. Os itens dela têm precoProposta, precoHoje e usaHoje
     numero: '',             // número que o Bling devolveu
     gravando: false,        // true enquanto o Bling está sendo escrito
   });
@@ -259,6 +260,18 @@
       trocarVenda(Object.assign(novaVenda(), e.venda, { pagamento: null, gravando: false, conferirPrecos: true }), 'produtos');
       if (troca) app.avisar('A outra venda ficou em espera.', 'info');
     }
+
+    // venda pronta que veio de fora (proposta). A que estava na tela vai para a espera. Devolve '' ou o motivo de não abrir
+    raiz.AE.abrirVenda = (nova) => {
+      const tinha = venda.itens.length > 0, m = tinha ? naoSai() : ocupado ? 'Espere o Bling responder.' : '', l = lerEspera();
+      if (m) return m;
+      if (tinha && l.length >= MAX_ESPERA) return 'Há uma venda na tela e já são ' + MAX_ESPERA + ' em espera. Termine uma delas primeiro.';
+      if (tinha && !gravarEspera([retratoEspera(), ...l])) return 'Este navegador não deixou guardar a venda que está na tela.';
+      trocarVenda(Object.assign(novaVenda(), nova, { conferirPrecos: true }), nova.vendedor ? 'produtos' : 'inicio');
+      const recados = [!nova.vendedor && 'A proposta não tem vendedor. Escolha quem está vendendo.', tinha && 'A venda que estava na tela ficou em espera.'].filter(Boolean);
+      if (recados.length) app.avisar(recados.join(' '), 'info');
+      return '';
+    };
 
     gravarEspera(lerEspera()); // joga fora o que ficou de ontem
     let salvo = null;
@@ -682,6 +695,7 @@
     const cabeca = el('p', { class: 't2-conta', role: 'status' }), rodape = el('div', { class: 't2-rodape' });
     const mais = el('button', { type: 'button', id: 't2-mais', onclick: () => maisResultados() }, 'Mais resultados');
     const recado = el('div', { class: 't2-recado', role: 'status' });
+    const origem = el('section', { class: 't2-origem', id: 't2-origem', 'aria-label': 'Proposta desta venda', hidden: true });
     const itensEl = el('div');
     const MODOS = [['fechar', 'Fechar por'], ['pct', '%'], ['valor', 'R$']];
     const botoes = MODOS.map(([m, t]) => el('button', { type: 'button', 'data-modo': m, 'aria-label': { fechar: 'Fechar por um valor', pct: 'Desconto em porcentagem', valor: 'Desconto em reais' }[m], onclick: () => trocarModo(m) }, t));
@@ -697,7 +711,9 @@
       el('div', { class: 'ae-esq' }, el('label', { class: 't2-rot', htmlFor: 't2-busca' }, 'Procurar produto'),
         el('div', { class: 't2-busca' }, busca, bling.buscarMais && el('label', { class: 't2-so' }, so, 'Só com estoque')), recado, cabeca, lista, rodape),
       el('div', { class: 'ae-dir' }, itensEl), lado));
+    recado.after(origem);
 
+    const mudouDesdeAProposta = (i) => i.precoProposta != null && i.precoHoje > 0 && i.precoHoje !== i.precoProposta;
     parar = () => { vivo = false; descontoAberto = false; abrirDesconto = () => {}; clearTimeout(espera); pedido++; sobra = ''; esperando = 0; };
     const dizer = (texto, bom, ...resto) => { recado.className = 't2-recado' + (bom ? ' bom' : ''); recado.replaceChildren(texto, ...resto); };
     const mudou = () => { app.avisar(''); app.mudou(); };
@@ -828,7 +844,7 @@
       let extra = '';
       if (modo === 'fechar' && desc.value.trim()) { desc.value = ''; venda.desconto = { tipo: 'valor', valor: 0 }; extra = ' A lista mudou: digite de novo o valor em "Fechar por".'; }
       if (!venda.itens.length) mostrarDesconto(false);
-      pintarContas(); mudou();
+      pintarContas(); pintarOrigem(); mudou();
       return extra;
     }
     // ficar: a pessoa escolheu na lista; os resultados continuam à vista para pôr outro parecido
@@ -905,14 +921,33 @@
         if (!vivo) return;
         if (falhou) break;
         const novo = Math.round(Number(p.preco) || 0);
-        if (novo !== i.preco) { mudaram.push(i.nome + ' foi de ' + reais(i.preco) + ' para ' + reais(novo)); i.preco = novo; }
+        if (i.precoProposta != null && !i.usaHoje) i.precoHoje = novo; // vale o combinado; o de hoje só aparece ao lado
+        else if (novo !== i.preco) { mudaram.push(i.nome + ' foi de ' + reais(i.preco) + ' para ' + reais(novo)); i.preco = novo; if (i.usaHoje) i.precoHoje = novo; }
         i.estoque = p.estoque == null ? null : Number(p.estoque);
       }
       esperando--;
       if (!falhou) venda.conferirPrecos = false;
+      pintarOrigem();
+      const daqui = venda.itens.some((i) => i.precoProposta != null), outros = venda.itens.filter(mudouDesdeAProposta).length;
       const extra = mudaram.length ? listaMudou() : (app.mudou(), '');
       if (!itensEl.contains(document.activeElement) || mudaram.length) { const f = itensEl.contains(document.activeElement); pintarItens(); if (f) busca.focus(); }
-      dizer((mudaram.length ? 'O preço mudou no Bling: ' + mudaram.join('; ') + '. Avise o cliente.' + extra : '') + (falhou ? (mudaram.length ? ' ' : '') + 'Não consegui conferir todos os preços agora. Eles são de quando a venda foi guardada.' : mudaram.length ? '' : 'Preços conferidos: nada mudou.'), !falhou && !mudaram.length);
+      dizer((mudaram.length ? 'O preço mudou no Bling: ' + mudaram.join('; ') + '. Avise o cliente.' + extra : '') + (falhou ? (mudaram.length ? ' ' : '') + 'Não consegui conferir todos os preços agora. ' + (daqui ? 'A venda está com os da proposta.' : 'Eles são de quando a venda foi guardada.') : mudaram.length ? '' : outros ? '' : daqui ? 'Preços conferidos: os da proposta são os de hoje.' : 'Preços conferidos: nada mudou.'), !falhou && !mudaram.length);
+    }
+    // venda gerada de uma proposta: fica com o preço combinado, e a pessoa troca pelo de hoje se quiser
+    function pintarOrigem() {
+      const o = venda.daProposta, l = venda.itens.filter((i) => i.precoProposta != null);
+      origem.hidden = !o || !(l.length || o.fora.length); if (origem.hidden) { origem.replaceChildren(); return; }
+      const m = l.filter(mudouDesdeAProposta), todos = m.length > 1 && m.some((i) => !i.usaHoje);
+      const usar = (itens, hoje) => { itens.forEach((i) => { i.usaHoje = hoje; i.preco = hoje ? i.precoHoje : i.precoProposta; }); dizer(listaMudou().trim()); pintarItens(); pintarOrigem(); };
+      origem.replaceChildren(...[el('b', {}, 'Veio da proposta ' + o.numero),
+        o.fora.length > 0 && el('p', { class: 't2-alerta' }, 'Ficou de fora, porque não tem cadastro de produto no Bling: ' + o.fora.join('; ') + '.'),
+        o.extra > 0 && el('p', { class: 't2-alerta' }, 'A proposta soma ' + reais(o.extra) + ' além dos produtos (frete ou outra despesa). Esse valor não entrou na venda.'),
+        m.length > 0 && el('p', {}, m.length === 1 ? 'Um produto tem outro preço hoje:' : m.length + ' produtos têm outro preço hoje:'),
+        m.length > 0 && el('ul', {}, m.map((i) => el('li', {}, el('span', {}, i.nome),
+          el('span', { class: 't2-modos', role: 'group', 'aria-label': 'Preço de ' + i.nome },
+            el('button', { type: 'button', 'aria-pressed': String(!i.usaHoje), onclick: () => usar([i], false) }, 'Proposta ' + reais(i.precoProposta)),
+            el('button', { type: 'button', 'aria-pressed': String(!!i.usaHoje), onclick: () => usar([i], true) }, 'Hoje ' + reais(i.precoHoje)))))),
+        todos && el('button', { type: 'button', class: 't2-link', onclick: () => usar(m, true) }, 'Usar o preço de hoje em todos')].filter(Boolean));
     }
 
     // ---------- desconto: recolhido em cima do total ----------
@@ -994,7 +1029,7 @@
 
     if (venda.desconto.valor > 0) desc.value = semPonto(modo === 'pct' ? venda.desconto.valor : (venda.desconto.valor / 100).toFixed(2));
     else if (venda.desconto.valor < 0) venda.desconto = { tipo: 'valor', valor: 0 };
-    pintarItens(); pintarContas(); mostrarUltimos(); busca.focus(); conferirPrecos();
+    pintarItens(); pintarContas(); pintarOrigem(); mostrarUltimos(); busca.focus(); conferirPrecos();
   }
 
   AE.tela({
@@ -2158,10 +2193,15 @@ AE.secao = '';
     if (!k || k.itens.length !== v.itens.length) throw new Error('Faltou preparar os produtos. Clique de novo.');
     return { data: dia, dataSaida: dia, dataPrevista: '', id: 0, idMagento: 0, numero: '', tipoOrigem: null, primeiraCompra: null, idCategoria: Number(k.contato.idCategoria) || 0, idListaPreco: s.priceList && s.priceList.enabled ? s.priceList.list.id : 0,
       contato: k.contato, cpf_cnpj: k.contato.cpf_cnpj || '', tipoPessoa: k.contato.tipo, limiteCredito: k.contato.limiteCredito ? String(k.contato.limiteCredito).replace('.', ',') : 0,
-      outrasDespesas: 0, desconto: din(t.desconto), observacoes: '', observacaoInterna: recado(v), mesa: { numero: 0, quantidadePessoas: '' }, transporte: { frete: 0, pesoBruto: '', fretePorConta: 'S' },
+      outrasDespesas: 0, desconto: din(t.desconto), observacoes: '', observacaoInterna: [usouProposta(v) && 'Veio da proposta ' + v.daProposta.numero + '.', recado(v)].filter(Boolean).join(' '), mesa: { numero: 0, quantidadePessoas: '' }, transporte: { frete: 0, pesoBruto: '', fretePorConta: 'S' },
       vendedor: { id: v.vendedor.id, nome: v.vendedor.nome }, itens: k.itens, parcelas: parcelas(v, hoje), totalICMS: 0, totalIPI: 0, idControleCaixa: c.idControleCaixa, modulo: 'PDV', idDeposito: s.paymentInfo.idDeposito,
       hasPix: false, hasPos: false, isFinalizeSale: false, troco: 0, loja: { id: c.idLojaControleCaixa, unidadeNegocio: { id: c.idUnidadeNegocio } } };
   }
+  // o Bling não marca a proposta quando o pedido nasce aqui: este computador lembra, para avisar antes de vender duas vezes
+  const VENDIDAS = 'ae-beta-propostas-vendidas';
+  const vendidas = () => { try { const o = JSON.parse(localStorage.getItem(VENDIDAS)); return Array.isArray(o) ? o : []; } catch (e) { return []; } };
+  const usouProposta = (v) => !!v.daProposta && v.itens.some((i) => i.precoProposta != null);
+  function lembrarVendida(v, numero) { if (usouProposta(v)) try { localStorage.setItem(VENDIDAS, JSON.stringify([[String(v.daProposta.id), String(numero)], ...vendidas()].slice(0, 300))); } catch (e) { /* só não avisa */ } }
   async function salvarPedido(v) {
     const corpo = montarPedido(v);
     const ja = new Set((await abertos()).map((x) => String(x.id)));
@@ -2175,6 +2215,7 @@ AE.secao = '';
     try { const g = (await chamar('GET', '/' + p.id, null, PDV)).data; numero = g.numero || numero; alerta = confere(g, v); } catch (e) { alerta = 'Não consegui conferir o total. Confira com o caixa.'; }
     // eslint-disable-next-line no-undef
     try { frenteCaixa.loadOpenOrders(); } catch (e) { /* a lista ao lado atualiza sozinha depois */ }
+    lembrarVendida(v, numero || p.id);
     return { id: p.id, numero: String(numero || p.id), alerta };
   }
   // tentativa anterior sem resposta: olha só os pedidos que apareceram depois dela
@@ -2183,7 +2224,7 @@ AE.secao = '';
     const idContato = v.cliente.tipo === 'consumidor' ? cfg().consumidorFinal.id : v.cliente.id;
     for (const x of (await abertos()).filter((a) => !antes.has(String(a.id)) && String(a.cliente && a.cliente.id) === String(idContato))) {
       const g = (await chamar('GET', '/' + x.id, null, PDV)).data;
-      if (String(g.vendedor && g.vendedor.id) === String(v.vendedor.id) && !confere(g, v)) return { id: g.id, numero: String(g.numero) };
+      if (String(g.vendedor && g.vendedor.id) === String(v.vendedor.id) && !confere(g, v)) { lembrarVendida(v, g.numero); return { id: g.id, numero: String(g.numero) }; }
     }
     return null;
   }
@@ -2353,8 +2394,10 @@ AE.secao = '';
     lerProposta: async (id) => {
       const d = (await chamar('GET', '/' + encodeURIComponent(id))).data;
       return { data: texto(d.data), cliente: texto(d.contato && d.contato.nome), vendedor: texto(d.nomeVendedor), validade: texto(d.validade), total: texto(d.total), desconto: texto(d.desconto), observacoes: texto(d.observacoes),
-        itens: (d.itens || []).map((i) => ({ nome: texto(i.produto && i.produto.descricao), codigo: texto(i.codigo), unidade: texto(i.unidade), qtd: texto(i.quantidade), valor: texto(i.valor), total: texto(i.total) })) };
+        idCliente: Number(d.contato && d.contato.id) || 0, documento: texto(d.contato && d.contato.cnpj), telefone: texto(d.contato && d.contato.fone), idVendedor: Number(d.vendedor && d.vendedor.id) || 0,
+        itens: (d.itens || []).map((i) => ({ idProduto: Number(i.produto && i.produto.id) || 0, nome: texto(i.produto && i.produto.descricao), codigo: texto(i.codigo), unidade: texto(i.unidade), qtd: texto(i.quantidade), valor: texto(i.valor), total: texto(i.total) })) };
     },
+    pedidoDaProposta: (id) => (vendidas().find((x) => x[0] === String(id)) || [])[1] || '',
     formasPagamento: async () => Object.values(window.formasPagamento || {}).filter((f) => f && String(f.situacao) === '1' && String(f.oculta) !== '1').map((f) => ({ id: String(f.id), nome: texto(f.descricao) })),
   });
 })();
@@ -2581,6 +2624,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
     const v = modo === 'vendas';
     escolhida = n; clearTimeout(tNota); marcar(); dizer('');
     ref.noCaixa.hidden = !v || !AE.bling.temRecado() || AE.noCaixa(); ref.noCaixa.disabled = true;
+    lida = null; certeza = false; ref.gerar.hidden = v; ref.gerar.disabled = true; ref.gerar.textContent = 'Gerar venda'; ref.imprimir.className = v ? 'forte' : 'caixa';
     ref.imprimir.disabled = true; ref.imprimir.textContent = v ? 'Imprimir de novo' : 'Imprimir proposta';
     ref.titulo.textContent = n ? (v ? 'Nota ' : 'Proposta ') + n.numero : v ? 'Cupom' : 'Proposta';
     ref.papel.replaceChildren(recado(n ? 'Abrindo…' : v ? 'Clique em uma venda para ver o cupom.' : 'Clique em uma proposta para ver os produtos.'));
@@ -2612,7 +2656,40 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
       d.itens.map((i) => el('div', { class: 'item' }, el('span', {}, i.nome), el('b', {}, 'R$ ' + i.total), el('small', {}, i.qtd.replace(/,00$/, '') + ' ' + i.unidade + ' × R$ ' + i.valor + (i.codigo ? ' · ' + i.codigo : '')))),
       nro(d.desconto) > 0 && el('div', { class: 'item' }, el('span', {}, 'Desconto'), el('b', {}, '− R$ ' + d.desconto)),
       el('div', { class: 'soma' }, el('span', {}, 'Total'), el('span', {}, 'R$ ' + d.total)), d.observacoes && el('p', {}, el('br'), el('b', {}, 'Observações: '), d.observacoes)));
+    lida = d; ref.gerar.disabled = !d.itens.length;
     if (AE.noCaixa()) dizer('O computador do caixa não imprime proposta.', 'atencao'); else ref.imprimir.disabled = false;
+  }
+  // ---------- gerar a venda ----------
+  // Só monta a venda na tela, com o preço da proposta (escolha do Alisson, 30/12); nada vai ao Bling antes de enviar para o caixa.
+  let lida = null, certeza = false;
+  function vendaDe(n, d) {
+    const cent = (t) => Math.round(nro(t) * 100), itens = [], fora = [];
+    let certo = cent(d.total);
+    d.itens.forEach((i) => {
+      const qtd = nro(i.qtd), valor = Number((nro(i.valor) * 100).toPrecision(12)), total = cent(i.total);
+      if (!i.idProduto) { fora.push(i.nome || i.codigo || 'item sem nome'); certo -= total; return; }
+      // desconto no item ou preço com mais de 2 casas: arredonda para cima e a diferença vira desconto na venda
+      const preco = Math.ceil(total > 0 && qtd > 0 && Math.round(valor * qtd) > total ? Number((total / qtd).toPrecision(12)) : valor);
+      const igual = itens.find((x) => x.idProduto === i.idProduto && x.preco === preco);
+      if (igual) igual.qtd = Number((igual.qtd + qtd).toFixed(4)); else itens.push({ idProduto: i.idProduto, codigo: i.codigo, nome: i.nome, unidade: i.unidade, preco, precoProposta: preco, precoHoje: null, usaHoje: false, qtd, estoque: null });
+    });
+    const soma = AE.totais({ itens }).subtotal, dif = cent(d.total) > 0 ? soma - certo : 0;
+    const avulso = !d.idCliente || simples(d.cliente) === 'consumidor final';
+    return { tipo: 'venda', itens, desconto: { tipo: 'valor', valor: Math.min(soma, Math.max(0, dif)) }, daProposta: { id: n.id, numero: n.numero, fora, extra: Math.max(0, -dif) },
+      vendedor: d.idVendedor && d.vendedor ? { id: d.idVendedor, nome: d.vendedor } : null,
+      cliente: avulso ? AE.novaVenda().cliente : { tipo: 'cadastrado', id: d.idCliente, nome: d.cliente, documento: d.documento, telefone: d.telefone } };
+  }
+  function gerar() {
+    const n = escolhida; if (imprimindo || !n || !lida) return;
+    const ja = AE.bling.pedidoDaProposta(n.id);
+    if ((n.virou || ja) && !certeza) {
+      certeza = true; ref.gerar.textContent = 'Gerar outra venda';
+      dizer(ja ? 'Esta proposta já virou o pedido ' + ja + ' neste computador.' : 'Esta proposta já virou venda no Bling.', 'atencao'); return;
+    }
+    const v = vendaDe(n, lida);
+    if (!v.itens.length) { dizer('Nenhum produto desta proposta tem cadastro no Bling.', 'erro'); return; }
+    const m = AE.abrirVenda(v); if (m) { dizer(m, 'erro'); return; }
+    volta = null; fechar(); const b = document.querySelector(v.vendedor ? '#t2-busca' : '#t1-busca-vendedor'); if (b) b.focus();
   }
   async function imprimir() {
     const n = escolhida, f = ref.papel.querySelector('iframe'), v = modo === 'vendas';
@@ -2663,12 +2740,13 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
     ref.abertos = el('p', { class: 'abertos', hidden: true });
     ref.titulo = el('h3'); ref.papel = el('div', { class: 'papel' }); ref.diz = el('p', { class: 'diz', role: 'status' });
     ref.imprimir = el('button', { type: 'button', class: 'forte', disabled: true, onclick: (e) => { if (e.detail < 2) imprimir(); } });
+    ref.gerar = el('button', { type: 'button', class: 'forte', id: 'gerar', hidden: true, disabled: true, onclick: (e) => { if (e.detail < 2) gerar(); } }, 'Gerar venda');
     ref.noCaixa = el('button', { type: 'button', class: 'caixa', hidden: true, disabled: true, onclick: (e) => { if (e.detail < 2) mandarAoCaixa(); } }, 'Imprimir no caixa');
     painel = el('section', { class: 'painel', hidden: true, role: 'dialog', 'aria-label': 'Histórico' },
       el('header', {}, ref.nome, el('button', { type: 'button', class: 'x', onclick: fechar }, 'Fechar (Esc)')),
       el('div', { class: 'filtro' }, ref.dias, ref.data, ref.busca, ref.conta, el('button', { type: 'button', onclick: trocar(() => {}) }, 'Atualizar')),
       el('div', { class: 'esq' }, ref.corpo, ref.abertos),
-      el('div', { class: 'dir' }, ref.titulo, ref.papel, ref.diz, ref.noCaixa, ref.imprimir));
+      el('div', { class: 'dir' }, ref.titulo, ref.papel, ref.diz, ref.gerar, ref.noCaixa, ref.imprimir));
     ref.balao = el('p', { class: 'balao', role: 'status', hidden: true, onclick: () => { ref.balao.hidden = true; } });
     raiz.append(css, ref.balao, el('div', { class: 'abas' }, ref.abas), el('div', { class: 'fundo', hidden: true, onclick: fechar }), painel);
     casa.addEventListener('keydown', tecla);
@@ -2707,7 +2785,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.30', el = AE.el;
+  const VERSAO = '4.0.0-beta.32', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
@@ -2872,6 +2950,13 @@ grid-template:"topo topo" 76px "esq cabeca" auto "esq lista" minmax(0,1fr) "esq 
 .ae-app .t2-so input{width:22px;height:22px;min-height:0;accent-color:var(--am-preto)}
 .t2-recado{display:flex;flex-wrap:wrap;gap:12px;align-items:center;min-height:24px;margin:10px 0 4px;font-weight:600}
 .t2-recado:empty{display:none}
+.ae-app .t2-origem{flex:none;max-height:38vh;overflow:auto;margin:10px 0 6px;padding:10px 14px;border:1px solid #E2C36B;border-radius:6px;background:#FFF6DC}
+.t2-origem p{margin:4px 0 0}.t2-origem .t2-alerta{color:#8A4B00;font-weight:600}
+.t2-origem ul{margin:0;padding:0;list-style:none}.t2-origem li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;padding:8px 0}.t2-origem li+li{border-top:1px solid #EBD9A4}
+.t2-origem li>span:first-child{flex:1 1 180px;font-weight:600}
+.ae-app .t2-origem .t2-modos button,.ae-app .t2-origem .t2-modos button:hover:not(:disabled){min-height:40px;border-color:#8D9398;background:#fff;color:var(--am-preto)}
+.ae-app .t2-origem .t2-modos button[aria-pressed=true]{border-color:var(--am-preto);background:var(--am-preto);color:#fff}
+.ae-app .t2-origem .t2-link{padding:4px 0;border:0;background:none;text-decoration:underline}
 .t2-recado.bom{color:var(--ae-verde)}
 .t2-conta{min-height:22px;margin:10px 0 4px!important;color:var(--ae-suave)}
 .t2-lista.velha{opacity:.45}
