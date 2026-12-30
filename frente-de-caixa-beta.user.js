@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.36
+// @version      4.0.0-beta.37
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -1264,14 +1264,14 @@
 })();
 
 // Tela da proposta comercial (só orçamento). Encaixe definido em ../../base/BASE.md. Salva por
-// bling.salvarProposta, que devolve { id, numero }, e depois pergunta se é para imprimir
-// (bling.imprimirProposta: a folha é a do próprio Bling).
+// bling.salvarProposta, que devolve { id, numero }. Antes de salvar pergunta se é para imprimir: a resposta vai
+// junto da proposta e quem imprime é o Vigia de propostas (vigia-propostas.user.js), no computador da impressora.
 (function () {
   'use strict';
   const VALIDADE_PADRAO = '7';
   const { el, reais } = AE;
 
-  // Além dos campos da base, venda.proposta guarda, depois de salva, `numero`, `retrato` (o que foi salvo) e `impressa`.
+  // Além dos campos da base, venda.proposta guarda, depois de salva, `numero`, `retrato` (o que foi salvo), `papel` (true: a pessoa pediu para imprimir) e `impressa` (saiu por este computador).
   const vazia = () => ({ validadeDias: VALIDADE_PADRAO, observacao: '', pagamentoTexto: '' });
   const dados = (v) => Object.assign(vazia(), v.proposta);
 
@@ -1310,7 +1310,9 @@
   // no computador do caixa a impressora é a térmica: a folha A4 da proposta não sai ali
   const noCaixa = () => { try { return localStorage.getItem('ae-vigia-ligado') === '1' || localStorage.getItem('ae-pdv-perfil') === 'caixa'; } catch (e) { return false; } };
   AE.noCaixa = noCaixa;
-  let onde = null, redesenhar = () => {}, volta = 0; // volta: depois de imprimir, a tela vai sozinha para o próximo cliente
+  const LUGAR = 'BALCAOFE'; // onde o Vigia de propostas fica ligado
+  // volta: depois de salvar, a tela vai sozinha para o próximo cliente. perguntando: falta dizer se imprime
+  let onde = null, redesenhar = () => {}, volta = 0, perguntando = false;
 
   function resumo(v, app) {
     const t = AE.totais(v);
@@ -1335,26 +1337,37 @@
       campo('validadeDias', 'Validade em dias', { inputMode: 'numeric', maxLength: 3 }),
       campo('pagamentoTexto', 'Pagamento combinado (opcional)', { maxLength: 120, placeholder: 'Ex.: Pix ou 3x no cartão' }),
       campo('observacao', 'Observação para o cliente (opcional)', { tag: 'textarea', rows: 3, maxLength: 500 }),
-      el('p', { class: 'ae-dica' }, 'Ainda não está salvo. Ao salvar, a proposta vai para o Bling de verdade' + (noCaixa() ? '' : ' e a tela pergunta se é para imprimir') + '. Não passa no caixa e não emite nota.'));
+      el('p', { class: 'ae-dica' }, 'Ainda não está salvo. Ao salvar, a tela pergunta se é para imprimir e a proposta vai para o Bling de verdade. Não passa no caixa e não emite nota.'));
   }
 
-  function pergunta(v, app, bling) {
+  // antes de salvar: a resposta vai marcada na proposta
+  function pergunta(v, app) {
+    const escolher = (papel) => { v.proposta.papel = papel; app.avancar(); };
+    return el('section', { class: 'tp-pronta', id: 'tp-pronta', role: 'group', 'aria-labelledby': 'tp-titulo' },
+      el('h2', { id: 'tp-titulo' }, 'Imprimir para o cliente?'),
+      el('p', {}, 'A folha sai na impressora do ' + LUGAR + '. Nos dois casos a proposta fica salva no Bling.'),
+      el('div', { class: 'tp-botoes' },
+        el('button', { type: 'button', id: 'tp-sim', class: 'ae-ok', onclick: () => escolher(true) }, 'Sim, salvar e imprimir'),
+        el('button', { type: 'button', id: 'tp-nao', onclick: () => escolher(false) }, 'Não, só salvar'),
+        el('button', { type: 'button', id: 'tp-mudar', onclick: () => { perguntando = false; app.avisar(''); redesenhar(); } }, 'Voltar')));
+  }
+
+  function pronta(v, app, bling) {
     const p = v.proposta;
-    if (noCaixa()) return el('section', { class: 'tp-pronta', id: 'tp-pronta', role: 'status' }, el('h2', {}, 'Proposta ' + p.numero + ' salva no Bling'),
-      el('p', {}, 'O computador do caixa não imprime orçamento. Para imprimir, abra a proposta no Bling em um balcão.'),
-      el('div', { class: 'tp-botoes' }, el('button', { type: 'button', id: 'tp-proximo', class: 'ae-ok', onclick: () => app.avancar() }, 'Próximo cliente')));
     const mandar = async () => {
       app.avisar(''); clearTimeout(volta);
-      try { await bling.imprimirProposta(p); p.impressa = true; app.mudou(); redesenhar(); foco();
-        volta = setTimeout(() => { if (onde && app.venda === v && salva(v)) app.avancar(); }, AE.proposta.voltaMs); } catch (e) { app.avisar((e && e.message) || 'Não consegui abrir a impressão. Tente de novo.'); }
+      try { await bling.imprimirProposta(p); p.impressa = true; app.mudou(); redesenhar(); foco(); voltar(v, app); } catch (e) { app.avisar((e && e.message) || 'Não consegui abrir a impressão. Tente de novo.'); }
     };
     return el('section', { class: 'tp-pronta', id: 'tp-pronta', role: 'status' },
       el('h2', {}, 'Proposta ' + p.numero + ' salva no Bling'),
-      el('p', {}, p.impressa ? 'A folha foi para a janela de impressão. Se não saiu, imprima de novo. A tela volta ao início sozinha em instantes.' : 'Deseja imprimir para o cliente?'),
+      el('p', {}, (p.impressa ? 'A folha foi para a janela de impressão deste computador.' : p.papel ? 'A folha vai sair na impressora do ' + LUGAR + '.' : 'Salva sem imprimir.') + ' A tela volta ao início sozinha em instantes.'),
+      p.papel && !p.impressa && el('p', { class: 'ae-dica' }, 'Não saiu? Veja se a tela de Propostas do Bling está aberta no ' + LUGAR + '.'),
       el('div', { class: 'tp-botoes' },
-        el('button', { type: 'button', id: 'tp-imprimir', class: p.impressa ? '' : 'ae-ok', onclick: mandar }, p.impressa ? 'Imprimir de novo' : 'Sim, imprimir'),
-        el('button', { type: 'button', id: 'tp-proximo', class: p.impressa ? 'ae-ok' : '', onclick: () => app.novaVenda() }, p.impressa ? 'Próximo cliente' : 'Não, próximo cliente')));
+        el('button', { type: 'button', id: 'tp-proximo', class: 'ae-ok', onclick: () => app.avancar() }, 'Próximo cliente'),
+        // no caixa não: a impressora de lá é a térmica
+        !noCaixa() && el('button', { type: 'button', id: 'tp-imprimir', onclick: mandar }, p.impressa ? 'Imprimir de novo aqui' : 'Imprimir neste computador')));
   }
+  function voltar(v, app) { clearTimeout(volta); volta = setTimeout(() => { if (onde && app.venda === v && salva(v)) app.avancar(); }, AE.proposta.voltaMs); }
   const foco = () => { const b = document.querySelector('#tp-pronta .ae-ok'); if (b) b.focus(); };
 
   // ---------- encaixe ----------
@@ -1362,11 +1375,11 @@
     id: 'proposta', titulo: 'Orçamento',
     rotulo: (v) => (salva(v) ? 'Próximo cliente' : 'Salvar proposta'),
     montar(elemento, v, bling, app) {
-      onde = elemento;
+      onde = elemento; perguntando = false;
       v.proposta = dados(v);
       redesenhar = () => {
         if (!onde) return;
-        onde.replaceChildren(el('div', {}, el('div', { class: 'tp-duas' }, salva(v) ? el('div', { class: 'tp-lado' }, pergunta(v, app, bling)) : formulario(v, app), el('div', {}, resumo(v, app)))));
+        onde.replaceChildren(el('div', {}, el('div', { class: 'tp-duas' }, salva(v) || perguntando ? el('div', { class: 'tp-lado' }, salva(v) ? pronta(v, app, bling) : pergunta(v, app)) : formulario(v, app), el('div', {}, resumo(v, app)))));
       };
       redesenhar(); app.mudou(); if (salva(v)) foco();
     },
@@ -1381,9 +1394,13 @@
       const p = v.proposta;
       if (salva(v)) return { ok: true, msg: 'Proposta ' + p.numero + ' salva no Bling.' };
       if (!bling.salvarProposta) return { ok: false, msg: 'Salvar orçamento por aqui ainda não está ligado. Use a tela normal do Bling.' };
-      const feito = await bling.salvarProposta(v);
-      p.numero = feito.numero; p.idBling = feito.id; p.retrato = retrato(v); p.impressa = false;
-      app.mudou(); redesenhar(); setTimeout(foco, 0);
+      // tentativa sem resposta: a proposta pode já estar no Bling com a escolha de antes, então não pergunta outra vez
+      if (p.retrato && !p.tentativa && !perguntando) delete p.papel; // já foi salvo antes e mudou: é outra proposta
+      if (typeof p.papel !== 'boolean') { perguntando = true; redesenhar(); setTimeout(foco, 0); return { ok: true, ficar: true }; }
+      let feito;
+      try { feito = await bling.salvarProposta(v, p.papel); } catch (e) { if (p.tentativa) { perguntando = false; redesenhar(); } else delete p.papel; throw e; }
+      p.numero = feito.numero; p.idBling = feito.id; p.retrato = retrato(v); p.impressa = false; perguntando = false;
+      app.mudou(); redesenhar(); setTimeout(foco, 0); voltar(v, app);
       return { ok: true, ficar: true, numero: feito.numero };
     },
   });
@@ -1449,9 +1466,9 @@ AE.ajuda([
 
 AE.secao = 'proposta';
 AE.ajuda([
-  { id: 'orcamento', titulo: 'O cliente só quer saber o preço', alvo: '#ae-avancar', passos: ['Confira os produtos, o total e a validade.', 'Clique em "Salvar proposta".', 'Escolha se quer imprimir.', 'Orçamento não passa no caixa e não emite nota.'] },
+  { id: 'orcamento', titulo: 'O cliente só quer saber o preço', alvo: '#ae-avancar', passos: ['Confira os produtos, o total e a validade.', 'Clique em "Salvar proposta".', 'Diga se é para imprimir. A proposta é salva nos dois casos.', 'Orçamento não passa no caixa e não emite nota.'] },
   { id: 'orcamento-mudar', titulo: 'Preciso mudar um produto, a quantidade ou o desconto', passos: ['Clique em "Mudar produtos ou desconto".', 'Arrume e siga em frente até a tela do orçamento.', 'A validade e a observação que você escreveu continuam guardadas.'] },
-  { id: 'orcamento-whats', titulo: 'Quero imprimir o orçamento', passos: ['Salve o orçamento.', 'Clique em "Sim, imprimir".', 'Na janela que abre, escolha a impressora e confirme.', 'Se o papel não sair, clique em "Imprimir de novo".'] },
+  { id: 'orcamento-whats', titulo: 'Quero imprimir o orçamento', passos: ['Clique em "Salvar proposta" e depois em "Sim, salvar e imprimir".', 'A folha sai sozinha na impressora do BALCAOFE.', 'Se não sair, veja se a tela de Propostas do Bling está aberta no BALCAOFE.', 'Para imprimir de novo, abra Propostas no alto da tela, em um balcão.'] },
   { id: 'orcamento-errado', titulo: 'Salvei e vi um erro no orçamento', passos: ['Peça ao responsável para arrumar ou excluir a proposta no Bling.', 'Se for fazer outro, anote o número antigo para ele excluir.'] },
   { id: 'orcamento-duvida', titulo: 'Não sei se o orçamento foi salvo', passos: ['Abra Vendas > Propostas comerciais no Bling.', 'Procure pelo cliente e pelo valor.', 'Se estiver lá, não salve de novo: limpe o orçamento e siga.', 'Se não estiver, salve de novo.'] },
   { id: 'orcamento-levou', titulo: 'O cliente resolveu levar agora', passos: ['Se ainda não salvou, clique em "Mudar vendedor ou cliente" e troque de orçamento para venda.', 'Se já salvou, abra a proposta no Bling e gere o pedido de venda por lá.'] },
@@ -1519,7 +1536,7 @@ AE.secao = '';
     inicio: [['#t1-vendedor', 'Quem está vendendo', 'Digite 2 letras do seu nome e escolha na lista.'], ['#t1-cliente', 'Quem está comprando', 'Marque Consumidor, ou identifique o cliente se ele quer CPF ou CNPJ na nota.'], ['#t1-tipo', 'Venda ou só orçamento', 'Orçamento é para quem só quer saber o preço.'], ['#ae-avancar', 'Continuar', 'Se faltar alguma coisa, a tela avisa o que é.']],
     produtos: [['#t2-busca', 'Procure o produto', 'Digite parte do nome, o código, ou passe o leitor.'], ['.t2-qtd', 'Quantidade', 'Ao colocar um produto, a tela pergunta quantas unidades. Para mudar depois, use − e +, ou digite. Para metro quebrado, use vírgula: 2,5.'], ['#t2-desc', 'Desconto', 'Coloque depois de todos os produtos.'], ['#ae-avancar', 'Continuar', 'Confira o total lá em cima antes de seguir.']],
     pagamento: [['.t3-formas', 'Forma de pagamento', 'Pergunte ao cliente e clique na forma certa. É obrigatório.'], ['.t3-dividir', 'Duas formas', 'Use quando o cliente paga uma parte de cada jeito.'], ['.t3-resumo', 'Confira com o cliente', 'Leia os produtos e o total em voz alta.'], ['#ae-avancar', 'Enviar para o caixa', 'Só aqui a venda é gravada no Bling.']],
-    proposta: [['.ae-corpo', 'Confira o orçamento', 'Veja os produtos, o total e a validade.'], ['#ae-avancar', 'Salvar', 'Depois de salvar, a tela pergunta se é para imprimir.']],
+    proposta: [['.ae-corpo', 'Confira o orçamento', 'Veja os produtos, o total e a validade.'], ['#ae-avancar', 'Salvar', 'A tela pergunta se é para imprimir e salva.']],
     caixa: [['#ae-pdv-barra', 'O pedido chega sozinho', 'O caixa apita quando o balcão envia. Clique no pedido na lateral direita para abrir.'], ['#btn_finalizar_venda', 'Finalizar venda', 'Clique aqui e marque como o cliente pagou de verdade, mesmo que o balcão já tenha marcado.'], ['', 'A nota', 'Confira o resumo e feche o pedido. Nota autorizada fecha a janela sozinha. Se der erro, ela fica aberta com o motivo.']],
   };
 
@@ -2002,14 +2019,16 @@ AE.secao = '';
     const l = (await chamar('GET', '/list?pagina=1&limite=50')).data || [];
     return l.find((x) => Number(x.numeroProposta) >= p.tentativa && String(x.idContato) === String(idContato) && Math.round(Number(x.totalOrcamento) * 100) === total);
   }
-  async function salvarProposta(v) {
+  // a marca fica na observação interna, que não vai na folha do cliente. A senha evita que uma cópia da proposta, feita no Bling, saia impressa
+  const marcaPapel = () => 'Imprimir no balcão: AE-IMPRIMIR-' + Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join('');
+  async function salvarProposta(v, papel) {
     const p = v.proposta, t = AE.totais(v), idContato = v.cliente.tipo === 'consumidor' ? await consumidor() : v.cliente.id;
     if (p.tentativa) { const a = await achada(p, idContato, t.total); if (a) { delete p.tentativa; return { id: a.id, numero: String(a.numeroProposta).trim() }; } }
     const numero = Number((await chamar('GET', '/obter-sequencia')).data), hoje = new Date().toLocaleDateString('pt-BR');
     if (!(numero > 0)) throw new Error('O Bling não informou o número da proposta. Tente de novo.');
     const obs = [p.pagamentoTexto.trim() && 'Pagamento combinado: ' + p.pagamentoTexto.trim(), p.observacao.trim()].filter(Boolean).join('\n');
     const corpo = { id: '0', data: hoje, texto: '', condicao: '', total: din(t.total), desconto: din(t.desconto), totalProdutos: din(t.subtotal), observacoes: obs, contatoAc: '', validade: String(p.validadeDias).trim(),
-      introducao: '', prazoEntrega: '', numero: String(numero), numeroManual: '0', totalTexto: '0,00', dataProximoContato: '', observacaoInterna: '', garantia: '', outrasDespesas: '0,00',
+      introducao: '', prazoEntrega: '', numero: String(numero), numeroManual: '0', totalTexto: '0,00', dataProximoContato: '', observacaoInterna: papel ? marcaPapel() : '', garantia: '', outrasDespesas: '0,00',
       assinatura_responsavel: 'Departamento de vendas', assinatura_saudacao: 'Atenciosamente,', exibe_cond_gerais: 'N', idListaPreco: '0', modelo: 'O', nome_modelo: '', tipo_cond_comerc: 'N', tipo_orcamento: 'T',
       totalICMS: '0,00', totalIPI: '0,00', txt_cond_comerc: '', versao: 'A', ultima_versao: '', contato: { id: String(idContato), nome: v.cliente.nome }, loja: { id: '0', unidadeNegocio: { id: '0' } }, vendedor: { id: String(v.vendedor.id) },
       itens: v.itens.map((i) => ({ produto: { id: String(i.idProduto), codigo: i.codigo, descricao: i.nome }, unidade: i.unidade, quantidade: br(i.qtd, 4), desconto: '0,00', valor: din(i.preco), valorTotal: din(AE.linha(i)), descricaoDetalhada: '', precoLista: din(i.preco), aliquotaIPI: '0,00' })),
@@ -2704,7 +2723,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.36', el = AE.el;
+  const VERSAO = '4.0.0-beta.37', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
