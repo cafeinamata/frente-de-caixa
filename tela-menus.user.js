@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Tela de menus América
 // @namespace    americaeletrica-menus
-// @version      1.0.0-beta.3
+// @version      1.0.0-beta.4
 // @description  Orçamento, produtos e clientes com menus no alto, ligados ao Bling. Grava de verdade quando a pessoa clica em Gravar.
 // @match        https://www.bling.com.br/pdv.php*
 // @run-at       document-idle
@@ -11,7 +11,7 @@
 // Lê produtos, clientes, vendedores e propostas. Só grava depois do clique em Gravar.
 (function () {
   'use strict';
-  const VERSAO = '1.0.0-beta.3', LIMITE = 15000;
+  const VERSAO = '1.0.0-beta.4', LIMITE = 15000;
 
   // ================= Bling =================
   const LOGIN = 'O Bling pediu login de novo. Recarregue a página.';
@@ -283,6 +283,33 @@
     return { id: String(id) };
   }
 
+  // Alterar cliente: o Bling recebe o formulário inteiro (contact.helper.js, parseDataToV3), lido de /contatos/listagem/{id}.
+  const FORM_CLI = 'nome fantasia codigo tipo cnpj crt clienteDesde indIEDest ie ieIsento rg orgaoEmissor idPais nomePais im cep uf ufExteriorGeral idMunicipio cidade bairro endereco enderecoNro complemento cepCobranca ufCobranca ufExteriorCobranca idMunicipioCobranca cidadeCobranca bairroCobranca enderecoCobranca enderecoNroCobranca complementoCobranca contatos fone fax celular operadora email email_nfe site skype proxVisita aliqCargaMedia estadoCivil profissao sexo dataNascimento naturalidade nomePai cpfPai nomeMae cpfMae situacao idVendedor nomeVendedor idOperacaoFiscal operacaoFiscal indFinalNfse inscricaoSuframa idSegmentoCliente limiteCredito condicao idCategoria obs'.split(' ');
+  const CLI_BLING = { nome: 'nome', fan: 'fantasia', end: 'endereco', num: 'enderecoNro', comp: 'complemento', bai: 'bairro', tel: 'fone', cel: 'celular', mail: 'email', obs: 'obs' };
+  const CLI_NOMES = { nome: 'nome', fan: 'nome fantasia', end: 'endereço', num: 'número', comp: 'complemento', bai: 'bairro', tel: 'telefone', cel: 'celular', mail: 'e-mail', obs: 'observação' };
+  async function lerContato(id) { const d = (await chamar('GET', '/contatos/listagem/' + encodeURIComponent(id))).data; if (!d || String(d.id) !== String(id)) throw new Error('O Bling não abriu o cadastro do cliente.'); return d; }
+  function travaCliente(d) {
+    const tem = (l) => Array.isArray(l) && l.length > 0, tipo = (n) => (d.tiposContato || []).some((x) => x.selected && x.descricao === n);
+    if (norm(d.nome) === 'CONSUMIDOR FINAL') return 'é o Consumidor Final, usado em todas as vendas'; if (d.situacao === 'E') return 'está excluído'; if (d.tipo === 'E') return 'é de fora do Brasil'; if (tipo('Vendedor')) return 'é um vendedor';
+    if (tem(d.contatosPessoa)) return 'tem outras pessoas de contato'; if (tem(d.camposCustomizados)) return 'tem campos personalizados'; if (tem(d.linhaProduto)) return 'tem linhas de produto'; return '';
+  }
+  function corpoCliente(cru, mud) {
+    const b = { id: String(cru.id) }; for (const k of FORM_CLI) b[k] = cru[k] == null ? '' : cru[k];
+    b.idUsuarioVendedor = cru.idUsuario || ''; if (/^\d{8}$/.test(b.cep)) b.cep = b.cep.replace(/(\d{5})/, '$1-'); if (!Number(b.idSegmentoCliente)) b.idSegmentoCliente = '';
+    b.tiposDeContatos = (cru.tiposContato || []).filter((x) => x.selected && x.descricao !== 'Padrao').map((x) => x.id).join(',');
+    Object.assign(b, mud); return { ...b, ieIsento: b.ieIsento || 'N', orgaoPublico: cru.orgaoPublico || 'N', cpf_cnpj: b.cnpj, numero: b.enderecoNro, idContatoPessoa: [''], camposCustomizados: [], imagens: null, linhasProduto: null, attachments: [] };
+  }
+  async function alterarCliente(novo, velho) {
+    const mud = {}; for (const k in CLI_BLING) if (novo[k] !== velho[k]) mud[CLI_BLING[k]] = novo[k];
+    if (!Object.keys(mud).length) return { igual: true };
+    const cru = await lerContato(novo.id), trava = travaCliente(cru); if (trava) throw new Error('Este cadastro ' + trava + '. Altere em Clientes no Bling.');
+    for (const k in CLI_BLING) if (texto(cru[CLI_BLING[k]]) !== velho[k]) throw new Error('Este cliente foi mudado no Bling por outra pessoa agora há pouco. Volte para Consulta e abra de novo.');
+    try { await chamar('PUT', '/contatos/' + novo.id, corpoCliente(cru, mud)); } catch (e) { throw new Error(e.nada ? 'O Bling não aceitou a mudança. ' + e.message : 'O Bling não confirmou. Volte para Consulta e confira o cliente antes de tentar de novo.'); }
+    const dep = await lerContato(novo.id), IG = /^(dataAlteracao|dataValidacao|nomeUsuario|idUser|i18n|fone_unmasked|celular_unmasked)$/, v = (x) => (x && typeof x === 'object' ? emOrdem(x) : /^\s*0?$/.test(String(x ?? '')) ? '' : String(x).replace(/^(\d{5})-(\d{3})$/, '$1$2'));
+    const so = (k, x) => (/^(tel|cel)$/.test(k) ? digitos(x) : texto(x));
+    return { outros: Object.keys(cru).filter((k) => !IG.test(k) && !(k in mud) && v(cru[k]) !== v(dep[k])), fora: Object.keys(CLI_BLING).filter((k) => CLI_BLING[k] in mud && so(k, dep[CLI_BLING[k]]) !== so(k, novo[k])).map((k) => CLI_NOMES[k]) };
+  }
+
   // ================= tela =================
   const DESENHOS = { doc: 'M6 2h9l4 4v16H6zM9 11h7M9 15h7', mais: 'M12 4v16M4 12h16', lapis: 'M4 20l1-5L16 4l4 4L9 19z', xis: 'M5 5l14 14M19 5L5 19', cima: 'M12 20V4M5 11l7-7 7 7', esq: 'M20 12H4M11 5l-7 7 7 7', dir: 'M4 12h16M13 5l7 7-7 7', baixo: 'M12 4v16M5 13l7 7 7-7', disco: 'M4 4h13l3 3v13H4zM8 4v5h7V4M8 20v-6h8v6', porta: 'M4 21V3h10v18M4 21h16M18 8l3 4-3 4M21 12h-8', lupa: 'M10 3a7 7 0 100 14 7 7 0 000-14M15 15l6 6', imp: 'M7 8V3h10v5M5 8h14v9H5zM8 14h8v7H8z', caixa: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', pes: 'M12 3a4 4 0 100 8 4 4 0 000-8M4 21c0-5 4-7 8-7s8 2 8 7', graf: 'M4 20V10M10 20V4M16 20v-7M3 20h18', cad: 'M4 5h16v14H4zM8 10h8M8 14h5', conf: 'M4 12l5 6L20 6' };
   const ic = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${DESENHOS[n]}"/></svg>`;
@@ -459,8 +486,9 @@
   const clienteTela = (d) => ({ id: String(d.id), cod: texto(d.codigo), nome: texto(d.nome), fan: texto(d.fantasia), end: texto(d.endereco), num: texto(d.numero), comp: texto(d.complemento), bai: texto(d.bairro), cid: texto(d.cidade), uf: texto(d.uf), cep: texto(d.cep), ie: texto(d.ie || d.rg), doc: texto(d.cpf_cnpj), nasc: dataBr(/^0000/.test(d.dataNascimento) ? '' : d.dataNascimento), tel: texto(d.fone), cel: texto(d.celular), mail: texto(d.email), obs: texto(d.obs) });
   const LINHAS = [[['end', 'Endereço', '3 1 300px'], ['num', 'Nº', '0 1 100px'], ['comp', 'Complemento', '1 1 150px']], [['bai', 'Bairro', '1 1 200px'], ['cid', 'Cidade', '1 1 220px'], ['uf', 'UF', '0 1 70px'], ['cep', 'CEP', '0 1 130px']], [['ie', 'RG/IE', '1 1 160px'], ['doc', 'CPF/CNPJ', '1 1 200px'], ['nasc', 'Data Nasc.', '0 1 150px']], [['tel', 'Telefone', '1 1 150px'], ['cel', 'Celular', '1 1 150px'], ['mail', 'E-Mail', '2 1 240px']], [['obs', 'Obs.', '1 1 100%']]];
   const CLI_GRAVA = ['nome', 'fan', 'doc', 'tel', 'cel', 'mail', 'obs']; // o que o cadastro novo manda para o Bling
+  const grava = () => (modo === 'alteracao' ? Object.keys(CLI_BLING) : CLI_GRAVA);
   function cliTela() {
-    const c = cur || L.cli.atual || {}, ed = modo !== 'consulta', ro = (k) => !(ed && CLI_GRAVA.includes(k));
+    const c = cur || L.cli.atual || {}, ed = modo !== 'consulta', ro = (k) => !(ed && grava().includes(k));
     return titulo('Cadastro de Clientes', ['Modo', 'Procurar']) + `<div class="corpo"><div class="lin">${campo('k_cod', 'Cliente', c.cod, '0 1 120px')}${campo('k_nome', 'Nome', c.nome, '2 1 300px', ro('nome'))}${campo('k_fan', 'Nome Fantasia', c.fan, '1 1 220px', ro('fan'))}</div>${abas(['Dados Básicos'])}${c.id || ed ? LINHAS.map((l) => `<div class="lin">${l.map(([k, n, w]) => campo('k_' + k, n, c[k], w, ro(k))).join('')}</div>`).join('') : `<p class="vazio">Procure o cliente pelo nome, CPF ou CNPJ.</p><div><button class="lupa" data-a="procurarcli">${ic('pes')}Procurar cliente</button></div>`}</div>${barra()}`;
   }
   const docCerto = (s) => {
@@ -475,7 +503,7 @@
     if (!cur) return; const g = (id, k) => { const e = $('#' + id); if (e) cur[k] = e.value.trim(); };
     if (tela === 'orc') { g('ocond', 'cond'); g('oval', 'val'); g('oobs', 'obs'); const s = $('#oat'); cur.ven = { id: s.value, nome: s.value ? s.selectedOptions[0].textContent : '' }; cur.ent = Number(($('[name=ent]:checked') || { value: 0 }).value); }
     if (tela === 'prod') guardaProd();
-    if (tela === 'cli') for (const k of CLI_GRAVA) g('k_' + k, k);
+    if (tela === 'cli') for (const k of grava()) g('k_' + k, k);
   }
 
   // ---------- pesquisas ----------
@@ -559,7 +587,11 @@
         if (o.trava) { avisa('Este orçamento ' + o.trava + ' e não pode ser alterado por aqui. Use Propostas Comerciais no Bling.', true); return; }
         modo = a; aba = 0; escolhido = null; buscando++; cur = structuredClone(o); desenha(); $('#lp').focus(); return;
       }
-      if (tela !== 'prod') { avisa('Cliente já cadastrado ainda não pode ser alterado por aqui. Use Clientes no Bling.', true); return; }
+      if (tela === 'cli') {
+        const d = await comEspera('Abrindo para alterar…', () => lerContato(L.cli.atual.id)); if (!d || tela !== 'cli') return;
+        const trava = travaCliente(d); if (trava) { avisa('Este cadastro ' + trava + '. Por enquanto, altere em Clientes no Bling.', true); return; }
+        modo = a; base = { ...L.cli.atual }; for (const k in CLI_BLING) base[k] = texto(d[CLI_BLING[k]]); cur = { ...base }; desenha(); $('#k_nome').focus(); return;
+      }
       if (L.prod.atual.trava) { avisa('Este produto ' + L.prod.atual.trava + '. Por enquanto, altere no cadastro do Bling.', true); return; }
       await comEspera('Abrindo para alterar…', mostra); // parte sempre do cadastro de agora
       if (!L.prod.atual || ocupado) return; modo = a; aba = 0; base = { ...L.prod.atual }; cur = { ...base }; desenha(); $('#q_n').focus(); return;
@@ -598,6 +630,12 @@
       return;
     }
     cur.nome = cur.nome || ''; if (cur.nome.length < 3) { avisa('Digite o nome do cliente.', true); $('#k_nome').focus(); return; }
+    if (modo === 'alteracao') {
+      const r = await comEspera('Gravando no Bling…', () => alterarCliente(cur, base)); if (!r) return;
+      modo = 'consulta'; cur = base = null; desenha(); await comEspera('Conferindo no Bling…', mostra);
+      if (r.igual) avisa('Nada mudou, então nada foi gravado.'); else if (r.outros.length) avisa('Gravado, mas o Bling mudou também: ' + r.outros.join(', ') + '. Confira este cliente no Bling e avise o suporte.', true); else if (r.fora.length) avisa('Gravado, mas o Bling guardou diferente: ' + r.fora.join(', ') + '. Confira na tela.', true); else avisa('Cliente alterado no Bling.');
+      return;
+    }
     if (cur.doc && !docCerto(cur.doc)) { avisa('O CPF ou CNPJ não confere.', true); $('#k_doc').focus(); return; }
     const r = await comEspera('Gravando no Bling…', () => cadastrarCliente(cur, mesmoAssim)); if (!r) return;
     if (r.existe) {
