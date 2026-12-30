@@ -47,6 +47,11 @@ Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 - Proposta que já virou venda pede um segundo clique. O Bling não marca a proposta quando o pedido nasce por aqui, então quem lembra é o computador que gerou a venda. O pedido leva "Veio da proposta N" na observação interna.
 - Item sem cadastro de produto não entra na venda, e a tela diz qual foi.
 
+## O que mudou no beta 31
+
+- **Quantas unidades?** Ao colocar um produto, a tela pergunta a quantidade, com o cursor já no campo: digitar e Enter, ou clicar em uma quantia pronta. Produto vendido por metro pergunta "Quantos metros?". Mostra o valor e avisa se passar do estoque.
+- **Não trava o leitor.** O produto já entra com 1. Passar o próximo no leitor, ou digitar outro nome, segue sem responder.
+
 ## O que mudou no beta 30
 
 Etapa 1 da proposta do balcão novo. O que é gravado no Bling não mudou: é igual ao beta 22.

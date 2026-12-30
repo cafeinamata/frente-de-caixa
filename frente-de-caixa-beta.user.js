@@ -696,6 +696,8 @@
     const mais = el('button', { type: 'button', id: 't2-mais', onclick: () => maisResultados() }, 'Mais resultados');
     const recado = el('div', { class: 't2-recado', role: 'status' });
     const origem = el('section', { class: 't2-origem', id: 't2-origem', 'aria-label': 'Proposta desta venda', hidden: true });
+    const quantos = el('div', { class: 't2-quantos', id: 't2-quantos', role: 'group', hidden: true });
+    let pergunta = null; // { item, base }: base é o que já estava na venda
     const itensEl = el('div');
     const MODOS = [['fechar', 'Fechar por'], ['pct', '%'], ['valor', 'R$']];
     const botoes = MODOS.map(([m, t]) => el('button', { type: 'button', 'data-modo': m, 'aria-label': { fechar: 'Fechar por um valor', pct: 'Desconto em porcentagem', valor: 'Desconto em reais' }[m], onclick: () => trocarModo(m) }, t));
@@ -709,9 +711,9 @@
 
     raiz.append(el('div', { class: 't2 ae-duas' },
       el('div', { class: 'ae-esq' }, el('label', { class: 't2-rot', htmlFor: 't2-busca' }, 'Procurar produto'),
-        el('div', { class: 't2-busca' }, busca, bling.buscarMais && el('label', { class: 't2-so' }, so, 'Só com estoque')), recado, cabeca, lista, rodape),
+        el('div', { class: 't2-busca' }, busca, bling.buscarMais && el('label', { class: 't2-so' }, so, 'Só com estoque')), recado, quantos, cabeca, lista, rodape),
       el('div', { class: 'ae-dir' }, itensEl), lado));
-    recado.after(origem);
+    quantos.after(origem);
 
     const mudouDesdeAProposta = (i) => i.precoProposta != null && i.precoHoje > 0 && i.precoHoje !== i.precoProposta;
     parar = () => { vivo = false; descontoAberto = false; abrirDesconto = () => {}; clearTimeout(espera); pedido++; sobra = ''; esperando = 0; };
@@ -849,6 +851,7 @@
     }
     // ficar: a pessoa escolheu na lista; os resultados continuam à vista para pôr outro parecido
     async function incluir(p, ficar) {
+      if (pergunta) { const certa = qtdCerta(pergunta.item.qtd); if (!certa) pergunta.item.qtd = duasCasas(pergunta.base + 1); fecharPergunta(true); }
       cancelar(); lista.classList.remove('velha'); busca.value = ''; sobra = '';
       if (ficar && opcoes.includes(p)) { textoDaLista = ''; desmarcar(); } else if (!ficar) mostrarUltimos();
       if (p.preco === undefined && p.completar) { // só entra na venda com o preço do Bling
@@ -867,11 +870,61 @@
         venda.itens.push(item); texto = p.nome + ' entrou na lista.';
       }
       dizer(texto + listaMudou(), true); pintarItens(item);
-      const f = document.activeElement; if (f === document.body || f.classList.contains('ae-app') || itensEl.contains(f)) busca.focus();
+      const f = document.activeElement, livre = f === document.body || f.classList.contains('ae-app') || itensEl.contains(f);
+      // só pergunta se ninguém já começou a digitar ou a passar outro produto enquanto o preço chegava
+      if ((livre || f === busca) && !busca.value) perguntar(item); else if (livre) busca.focus();
     }
+
+    // ---------- quantas unidades? o produto já entrou com 1; a resposta só muda a quantidade ----------
+    const porMetro = (i) => /^(m|mt|mts|metros?)$/i.test(String(i.unidade).trim());
+    function fecharPergunta(voltar) {
+      if (!pergunta) return;
+      pergunta = null; quantos.hidden = true; quantos.replaceChildren(); recado.hidden = false;
+      if (voltar) busca.focus();
+    }
+    function perguntar(item) {
+      fecharPergunta();
+      const base = duasCasas(item.qtd - 1), metro = porMetro(item), chegou = recado.textContent, eu = { item, base }; pergunta = eu;
+      let n = 1, antes = 0, inicio = 0, tamanho = 0;
+      const campo = el('input', { id: 't2-quantos-n', type: 'text', inputMode: 'decimal', autocomplete: 'off', value: '1', 'aria-describedby': 't2-quantos-aviso' });
+      const aviso = el('p', { id: 't2-quantos-aviso', role: 'status' });
+      const cabe = (x) => x !== null && qtdCerta(x) && qtdCerta(duasCasas(base + x));
+      function avisar() {
+        const q = item.qtd, falta = item.estoque != null && q > item.estoque;
+        campo.setAttribute('aria-invalid', String(!(n > 0))); aviso.className = falta || !(n > 0) ? 't2-alerta' : '';
+        aviso.textContent = !(n > 0) ? 'Digite a quantidade. Para metro quebrado, use vírgula: 2,5.' : (base ? 'Já tinha ' + numero(base) + ', fica com ' + numero(q) + '. ' : '') + (falta ? (item.estoque <= 0 ? 'Sem estoque no Bling.' : 'Só ' + numero(item.estoque) + ' no estoque.') : item.preco > 0 ? 'Dá ' + reais(AE.linha(item)) + '.' : '');
+      }
+      // 0 = inválida: validar() segura a venda até arrumar
+      function aplicar(x) { n = cabe(x) ? x : 0; item.qtd = n ? duasCasas(base + n) : 0; const extra = listaMudou(); if (extra) dizer(chegou + extra, true); pintarItens(item); avisar(); }
+      function pronto() { if (!(n > 0)) { campo.focus(); campo.select(); return; } dizer(item.nome + ': ' + numero(item.qtd) + (metro ? ' m' : '') + ' na venda.', true); fecharPergunta(true); }
+      // o que foi digitado aqui não era quantidade: vai para a busca, e o produto fica com a quantidade de antes
+      function eraProduto(texto, qtd) { aplicar(cabe(qtd) ? qtd : 1); fecharPergunta(true); busca.value = texto; busca.dispatchEvent(new Event('input')); }
+      campo.addEventListener('input', (e) => {
+        const v = campo.value; if (/[^\d.,\s]/.test(v)) { eraProduto(v.trim(), 1); return; }
+        if (e.timeStamp - antes > 60 || v.length <= tamanho) inicio = Math.max(0, v.length - 1); // começou outra digitação
+        antes = e.timeStamp; tamanho = v.length; aplicar(lerNumero(v));
+      });
+      campo.addEventListener('keydown', (e) => {
+        if (e.isComposing) return;
+        if (e.key === 'Escape') { e.stopPropagation(); aplicar(1); fecharPergunta(true); return; }
+        if (e.key !== 'Enter') return;
+        e.preventDefault(); if (e.repeat) return;
+        // passou o leitor no próximo produto: números todos em seguida, ou compridos demais para quantidade
+        const v = campo.value.trim(), junto = v.slice(inicio), leitor = /^\d{4,}$/.test(junto) && e.timeStamp - antes < 60;
+        if (leitor || /^\d{8,14}$/.test(v)) { const cod = leitor ? junto : v; eraProduto(cod, leitor && inicio ? lerNumero(v.slice(0, inicio)) : 1); enter(cod); return; }
+        pronto();
+      });
+      const atalho = (x) => el('button', { type: 'button', onclick: () => { campo.value = semPonto(x); aplicar(x); pronto(); } }, numero(x) + (metro ? ' m' : ''));
+      quantos.setAttribute('aria-label', 'Quantidade de ' + item.nome);
+      quantos.replaceChildren(el('label', { htmlFor: 't2-quantos-n' }, el('b', {}, (metro ? (base ? 'Mais quantos metros?' : 'Quantos metros?') : (base ? 'Mais quantas unidades?' : 'Quantas unidades?'))), el('span', {}, item.nome)),
+        el('div', { class: 't2-quantos-linha' }, campo, el('button', { type: 'button', class: 'ae-ok', onclick: pronto }, 'Pronto'), (metro ? [5, 10, 25, 50, 100] : [2, 3, 5, 10]).map(atalho)), aviso);
+      recado.hidden = true; quantos.hidden = false; avisar(); campo.focus(); campo.select();
+    }
+    // saiu da pergunta para outro lugar: vale o que está escrito
+    quantos.addEventListener('focusout', () => { const eu = pergunta; setTimeout(() => { if (vivo && pergunta && pergunta === eu && document.hasFocus() && !quantos.contains(document.activeElement)) fecharPergunta(); }, 0); });
     function tirar(item) {
       const pos = venda.itens.indexOf(item); if (pos < 0) return;
-      venda.itens.splice(pos, 1); removido = { item, pos };
+      fecharPergunta(); venda.itens.splice(pos, 1); removido = { item, pos };
       dizer(item.nome + ' saiu da lista.' + listaMudou(), false, el('button', { type: 'button', onclick: desfazer }, 'Desfazer'));
       pintarItens(); busca.focus();
     }
@@ -897,7 +950,7 @@
         nota.textContent = semPreco ? 'Sem preço no Bling. Chame o responsável.' : reais(item.preco) + (item.unidade ? ' por ' + item.unidade : ' cada') + (!falta ? '' : item.estoque <= 0 ? ' · sem estoque' : ' · só ' + numero(item.estoque) + ' no estoque');
         if (outros) outros.hidden = !falta;
       }
-      function gravar(n) { item.qtd = n; pintar(); const x = listaMudou(); if (x) dizer(x.trim()); atualizarLinhas(); }
+      function gravar(n) { fecharPergunta(); item.qtd = n; pintar(); const x = listaMudou(); if (x) dizer(x.trim()); atualizarLinhas(); }
       function passo(d) { const n = duasCasas(item.qtd + d); if (!qtdCerta(n)) return; campo.value = semPonto(n); gravar(n); }
       campo.addEventListener('focus', () => campo.select());
       campo.addEventListener('input', () => { const n = lerNumero(campo.value); gravar(n !== null && qtdCerta(n) ? n : 0); }); // 0 = inválida: validar() segura
@@ -1487,7 +1540,7 @@ AE.secao = 'produtos';
 AE.ajuda([
   { id: 'produto', titulo: 'Não acho o produto', alvo: '#t2-busca', passos: ['Digite só uma parte do nome, por exemplo "disjuntor 20". Os que têm estoque aparecem primeiro.', 'Não está na tela? Desça até o fim e clique em "Mais resultados", ou desmarque "Só com estoque".', 'Se não aparecer, digite o código da etiqueta.', 'Tente a marca, por exemplo "steck" ou "sil".', 'Não apareceu? Chame o responsável, porque pode faltar o cadastro. Não venda com o nome de outro produto.'] },
   { id: 'leitor', titulo: 'O leitor não funciona', alvo: '#t2-busca', passos: ['Clique no campo "Procurar produto".', 'Passe o leitor de novo. O produto entra sozinho na lista.', 'Se nada aparecer no campo, confira o cabo do leitor.', 'Se o número aparecer e o produto não, procure pelo nome.'] },
-  { id: 'quantidade', titulo: 'Coloquei a quantidade errada', alvo: '.t2-item .t2-qtd', passos: ['Use os botões − e + ao lado do produto.', 'Para quantidade grande, clique no número e digite.', 'Para metro quebrado, use vírgula: 2,5.', 'Para tirar o produto, clique em "Tirar". Tirou sem querer? Clique em "Desfazer".'] },
+  { id: 'quantidade', titulo: 'Coloquei a quantidade errada', alvo: '.t2-item .t2-qtd', passos: ['Na lista da direita, use os botões − e + ao lado do produto.', 'Para quantidade grande, clique no número e digite.', 'Para metro quebrado, use vírgula: 2,5.', 'Para tirar o produto, clique em "Tirar". Tirou sem querer? Clique em "Desfazer".'] },
   { id: 'cabo', titulo: 'Cabo: por metro ou por rolo?', alvo: '.t2-item', passos: ['Olhe o preço do produto antes de colocar a quantidade.', 'Se o preço é de 1 metro, 100 metros é quantidade 100.', 'Se o preço é do rolo inteiro, 1 rolo é quantidade 1.', 'O nome "C/100 MTS" não garante que o preço é do rolo. Na dúvida, pergunte ao responsável.'] },
   { id: 'preco', titulo: 'O preço está errado ou zerado', alvo: '.t2-item', passos: ['O preço vem do cadastro do Bling e não muda nesta tela.', 'Chame o responsável para corrigir o cadastro.', 'Depois, tire o produto da lista e coloque de novo.', 'Não use o desconto para acertar preço errado.'] },
   { id: 'estoque', titulo: 'Apareceu "sem estoque"', alvo: '.t2-item', passos: ['O estoque do Bling pode estar desatualizado. Veja se o produto está na prateleira.', 'Está na mão? Pode vender. Avise o responsável para acertar o estoque.', 'Não está? Clique em "Ver parecidos", embaixo do nome do produto, para oferecer outro.'] },
@@ -1602,7 +1655,7 @@ AE.secao = '';
   ];
   const PASSEIO = {
     inicio: [['#t1-vendedor', 'Quem está vendendo', 'Digite 2 letras do seu nome e escolha na lista.'], ['#t1-cliente', 'Quem está comprando', 'Marque Consumidor, ou identifique o cliente se ele quer CPF ou CNPJ na nota.'], ['#t1-tipo', 'Venda ou só orçamento', 'Orçamento é para quem só quer saber o preço.'], ['#ae-avancar', 'Continuar', 'Se faltar alguma coisa, a tela avisa o que é.']],
-    produtos: [['#t2-busca', 'Procure o produto', 'Digite parte do nome, o código, ou passe o leitor. Os que têm estoque aparecem primeiro.'], ['.t2-qtd', 'Quantidade', 'Use − e +, ou digite. Para metro quebrado, use vírgula: 2,5.'], ['#ae-desconto', 'Desconto', 'Coloque depois de todos os produtos.'], ['#ae-avancar', 'Continuar', 'Confira o total, logo em cima do botão, antes de seguir.']],
+    produtos: [['#t2-busca', 'Procure o produto', 'Digite parte do nome, o código, ou passe o leitor. Os que têm estoque aparecem primeiro.'], ['.t2-qtd', 'Quantidade', 'Ao colocar um produto, a tela pergunta quantas unidades. Para mudar depois, use − e +, ou digite. Para metro quebrado, use vírgula: 2,5.'], ['#ae-desconto', 'Desconto', 'Coloque depois de todos os produtos.'], ['#ae-avancar', 'Continuar', 'Confira o total, logo em cima do botão, antes de seguir.']],
     pagamento: [['.t3-formas', 'Forma de pagamento', 'Pergunte ao cliente e clique na forma certa, ou aperte o número dela. É obrigatório.'], ['.t3-dividir', 'Duas formas', 'Use quando o cliente paga uma parte de cada jeito.'], ['.ae-dir', 'Confira com o cliente', 'Leia os produtos e o total em voz alta.'], ['#ae-avancar', 'Enviar para o caixa', 'Só aqui a venda é gravada no Bling.']],
     proposta: [['.ae-dir', 'Confira o orçamento', 'Veja os produtos, o total e a validade.'], ['#ae-avancar', 'Salvar', 'Depois de salvar, a tela pergunta se é para imprimir.']],
     caixa: [['#ae-pdv-barra', 'O pedido chega sozinho', 'O caixa apita quando o balcão envia. Clique no pedido na lateral direita para abrir.'], ['#btn_finalizar_venda', 'Finalizar venda', 'Clique aqui e marque como o cliente pagou de verdade, mesmo que o balcão já tenha marcado.'], ['', 'A nota', 'Confira o resumo e feche o pedido. Nota autorizada fecha a janela sozinha. Se der erro, ela fica aberta com o motivo.']],
@@ -2957,6 +3010,13 @@ grid-template:"topo topo" 76px "esq cabeca" auto "esq lista" minmax(0,1fr) "esq 
 .ae-app .t2-origem .t2-modos button,.ae-app .t2-origem .t2-modos button:hover:not(:disabled){min-height:40px;border-color:#8D9398;background:#fff;color:var(--am-preto)}
 .ae-app .t2-origem .t2-modos button[aria-pressed=true]{border-color:var(--am-preto);background:var(--am-preto);color:#fff}
 .ae-app .t2-origem .t2-link{padding:4px 0;border:0;background:none;text-decoration:underline}
+.t2-recado:empty,.ae-app .t2-recado[hidden],.ae-app .t2-quantos[hidden]{display:none}
+.ae-app .t2-quantos{margin:12px 0 4px;padding:12px 16px;border-radius:6px;background:var(--am-luz2)}
+.t2-quantos label b{display:block;font:600 20px/1.25 var(--am-titulo)}.t2-quantos label span{font-weight:600}
+.t2-quantos-linha{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 6px}
+.ae-app .t2-quantos-linha input{width:120px;height:52px;border:2px solid var(--am-preto);font:600 24px var(--am-titulo);text-align:center}
+.ae-app .t2-quantos-linha button{min-width:56px;min-height:52px;padding:0 12px;font-size:17px}
+.ae-app .t2-quantos p{min-height:22px;color:var(--ae-suave);font-weight:600}.ae-app .t2-quantos p.t2-alerta{color:#8A4B00}
 .t2-recado.bom{color:var(--ae-verde)}
 .t2-conta{min-height:22px;margin:10px 0 4px!important;color:var(--ae-suave)}
 .t2-lista.velha{opacity:.45}
