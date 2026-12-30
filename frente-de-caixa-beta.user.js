@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.40
+// @version      4.0.0-beta.41
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -20,12 +20,13 @@
     vendedor: null,         // { id, nome }
     // já começa em Consumidor; quem quer se identificar troca na tela 1. { tipo: 'consumidor' | 'cadastrado', id, nome, documento, telefone }
     cliente: { tipo: 'consumidor', id: null, nome: 'Consumidor Final', documento: '', telefone: '' },
-    itens: [],              // { idProduto, codigo, nome, unidade, preco (centavos), qtd, estoque (número ou null) }
+    itens: [],              // { idProduto, codigo, nome, unidade, preco (centavos), qtd, estoque (número ou null), precoAntes (só se o gerente mudou o preço) }
     desconto: { tipo: 'valor', valor: 0 }, // 'pct': valor em % (5 = 5%) | 'valor': centavos
     liberacao: null,        // { retrato, pct, em }: senha do gerente para passar do limite de desconto; só a tela 2 mexe
     pagamento: null,        // { parcelas: [{ forma: { id, nome }, valor (centavos), dias }], recebidoDinheiro (centavos) }
     proposta: null,         // { validadeDias, observacao, pagamentoTexto, edita: { id, numero, data, marca } quando muda uma já salva }
     daProposta: null,       // { id, numero, fora: [nomes], extra (centavos) }: venda gerada no histórico de propostas. Os itens dela têm precoProposta
+    precoLiberado: false,   // o gerente já digitou a senha nesta venda para mudar preço
     numero: '',             // número que o Bling devolveu
     gravando: false,        // true enquanto o Bling está sendo escrito
   });
@@ -565,7 +566,7 @@
     else if (sobra) p.push({ msg: 'Tem um texto na busca que não entrou na lista. Escolha o produto ou apague o texto.', foco: '#t2-busca', ajuda: 'produto' });
     venda.itens.forEach((i) => {
       if (!qtdCerta(i.qtd)) p.push({ msg: 'Confira a quantidade de ' + i.nome + '.', foco: '[data-qtd="' + i.idProduto + '"]', ajuda: 'quantidade' });
-      if (!(i.preco > 0)) p.push({ msg: i.nome + ' está sem preço no Bling. Chame o responsável ou tire o produto da lista.', foco: '[data-tirar="' + i.idProduto + '"]', ajuda: 'preco' });
+      if (!(i.preco > 0)) p.push({ msg: i.nome + ' está sem preço no Bling. Chame o gerente ou tire o produto da lista.', foco: '[data-tirar="' + i.idProduto + '"]', ajuda: 'preco' });
     });
     const d = problemaDesconto(venda); if (d) p.push(d);
     return p;
@@ -830,7 +831,7 @@
       dizer(item.nome + ' voltou para a lista.' + listaMudou(), true); pintarItens(); busca.focus();
     }
     function linha(item) {
-      const total = el('div', { class: 't2-tot' }), nota = el('small');
+      const total = el('div', { class: 't2-tot' }), nota = el('small'), era = el('small', { class: 't2-era' });
       const campo = el('input', { type: 'text', inputMode: 'decimal', autocomplete: 'off', 'aria-label': 'Quantidade de ' + item.nome, 'data-qtd': String(item.idProduto), value: semPonto(item.qtd) });
       const menos = el('button', { type: 'button', 'aria-label': 'Diminuir ' + item.nome, onclick: () => passo(-1) }, '−');
       const mais = el('button', { type: 'button', 'aria-label': 'Aumentar ' + item.nome, onclick: () => passo(1) }, '+');
@@ -839,8 +840,9 @@
         campo.classList.toggle('ruim', !certa); campo.setAttribute('aria-invalid', String(!certa));
         menos.disabled = !certa || item.qtd <= 1; mais.disabled = !certa || item.qtd + 1 > REGRAS.maximoQtd;
         total.textContent = certa ? reais(AE.linha(item)) : 'confira';
+        era.hidden = item.precoAntes == null; era.textContent = item.precoAntes == null ? '' : 'Preço do gerente. ' + (item.precoAntes > 0 ? 'Era ' + reais(item.precoAntes) + '.' : 'Estava sem preço.');
         nota.className = falta || semPreco ? 't2-alerta' : '';
-        nota.textContent = semPreco ? 'Sem preço no Bling. Chame o responsável.' : reais(item.preco) + (item.unidade ? ' por ' + item.unidade : ' cada') + (!falta ? '' : item.estoque <= 0 ? ' · sem estoque no Bling' : ' · só ' + numero(item.estoque) + ' no estoque');
+        nota.textContent = semPreco ? 'Sem preço no Bling. Chame o gerente.' : reais(item.preco) + (item.unidade ? ' por ' + item.unidade : ' cada') + (!falta ? '' : item.estoque <= 0 ? ' · sem estoque no Bling' : ' · só ' + numero(item.estoque) + ' no estoque');
       }
       function gravar(n) { fecharPergunta(); item.qtd = n; pintar(); const x = listaMudou(); if (x) dizer(x.trim()); }
       function passo(d) { const n = duasCasas(item.qtd + d); if (!qtdCerta(n)) return; campo.value = semPonto(n); gravar(n); }
@@ -848,8 +850,55 @@
       campo.addEventListener('input', () => { const n = lerNumero(campo.value); gravar(n !== null && qtdCerta(n) ? n : 0); }); // 0 = inválida: validar() segura
       campo.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (qtdCerta(item.qtd)) busca.focus(); } });
       pintar();
-      return el('div', { class: 't2-item' }, el('div', {}, el('b', {}, item.nome), nota), el('div', { class: 't2-qtd' }, menos, campo, mais), total,
-        el('button', { type: 'button', 'data-tirar': String(item.idProduto), 'aria-label': 'Tirar ' + item.nome, onclick: () => tirar(item) }, 'Tirar'));
+      return el('div', { class: 't2-item' }, el('div', {}, el('b', {}, item.nome), nota, era, el('button', { type: 'button', class: 't2-link', 'data-preco': String(item.idProduto), 'aria-label': 'Mudar o preço de ' + item.nome, onclick: () => abrirPreco(item) }, 'Mudar preço')), el('div', { class: 't2-qtd' }, menos, campo, mais), total,
+        el('button', { type: 'button', 'data-tirar': String(item.idProduto), 'aria-label': 'Tirar ' + item.nome, onclick: () => tirar(item) }, 'Tirar'), mexendo === item && painelPreco(item));
+    }
+    // ---------- o gerente muda o preço de um produto, só nesta venda ou orçamento (Alisson, 30/12) ----------
+    // O cadastro do Bling não muda. A senha é a mesma do desconto e vale até o próximo cliente.
+    let mexendo = null;
+    function abrirPreco(item) {
+      fecharPergunta(); mexendo = item; pintarItens();
+      const c = itensEl.querySelector('#t2-preco-novo'); if (c) { c.focus(); c.select(); c.closest('.t2-preco').scrollIntoView({ block: 'nearest' }); }
+    }
+    function fecharPreco() { const i = mexendo; mexendo = null; pintarItens(); return i; }
+    function painelPreco(item) {
+      const novo = el('input', { id: 't2-preco-novo', type: 'text', inputMode: 'decimal', autocomplete: 'off', value: item.preco > 0 ? (item.preco / 100).toFixed(2).replace('.', ',') : '' });
+      const senhas = venda.precoLiberado ? [] : gerente.temSenha() ? [campoSenha('t2-preco-senha', 'Senha do gerente')] : [campoSenha('t2-preco-senha', 'Crie a senha do gerente (mínimo ' + SENHA.minimo + ')'), campoSenha('t2-preco-repete', 'Repita a senha')];
+      const msg = el('p', { class: 't2-erro', role: 'alert' }), val = (id) => { const c = caixa.querySelector('#' + id); return c ? c.value : ''; };
+      let ocupado = false, tecla = -1e9;
+      const falhou = (t, campo) => { msg.textContent = t; if (campo) { campo.focus(); campo.select(); } };
+      async function guardar(cent) {
+        if (ocupado) return;
+        if (!(cent > 0)) { falhou('Digite o preço de 1 ' + (item.unidade || 'unidade') + ', por exemplo 12,50.', novo); return; }
+        if (!venda.precoLiberado) {
+          ocupado = true; ok.disabled = true; msg.textContent = '';
+          let erro;
+          try { erro = gerente.temSenha() ? await gerente.conferir(val('t2-preco-senha')) : await gerente.cadastrar(val('t2-preco-senha'), val('t2-preco-repete')); } catch (e) { erro = 'Este navegador não conseguiu conferir a senha.'; }
+          ocupado = false; ok.disabled = false;
+          if (!vivo || mexendo !== item || !ok.isConnected) return;
+          if (erro) { caixa.querySelectorAll('.t2-oculto').forEach((c) => { c.value = ''; }); falhou(erro, caixa.querySelector('.t2-oculto')); return; }
+          venda.precoLiberado = true;
+        }
+        const antes = item.precoAntes == null ? item.preco : item.precoAntes;
+        item.preco = cent; if (cent === antes) delete item.precoAntes; else item.precoAntes = antes;
+        fecharPreco(); dizer(item.nome + ': o preço agora é ' + reais(cent) + '.' + listaMudou(), true); busca.focus();
+      }
+      const lido = () => { const n = lerNumero(novo.value); return n !== null && duasCasas(n) === n && n < 1000000 ? Math.round(n * 100) : 0; };
+      const ok = el('button', { type: 'button', class: 'ae-ok', onclick: () => guardar(lido()) }, 'Mudar o preço');
+      const caixa = el('div', { class: 't2-preco', role: 'group', 'aria-label': 'Preço de ' + item.nome },
+        el('label', {}, 'Novo preço' + (item.unidade ? ' por ' + item.unidade : ''), novo), ...senhas, msg,
+        el('div', { class: 't2-modos' }, ok, item.precoAntes > 0 && el('button', { type: 'button', onclick: () => guardar(item.precoAntes) }, 'Voltar a ' + reais(item.precoAntes)), el('button', { type: 'button', onclick: () => { fecharPreco(); busca.focus(); } }, 'Cancelar')),
+        el('p', { class: 'ae-dica' }, 'Vale só ' + (venda.tipo === 'orcamento' ? 'neste orçamento' : 'nesta venda') + '. O cadastro do produto não muda.'));
+      caixa.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { e.stopPropagation(); fecharPreco(); busca.focus(); return; }
+        if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') { if (e.key.length === 1) tecla = e.timeStamp; return; }
+        e.preventDefault(); if (e.repeat) return;
+        if (e.target === novo && e.timeStamp - tecla < 60) { novo.value = ''; falhou('Isso veio do leitor. Digite o preço, ou cancele para passar outro produto.', novo); return; } // código de barras não vira preço
+        const vazio = [...caixa.querySelectorAll('.t2-oculto')].find((c) => !c.value);
+        if (vazio && vazio !== e.target) { vazio.focus(); return; }
+        guardar(lido());
+      });
+      return caixa;
     }
     function pintarItens() { itensEl.replaceChildren(...(venda.itens.length ? [el('div', { class: 't2-item t2-cabeca', 'aria-hidden': 'true' }, ...['Produto', 'Qtde.', 'Sub Total', 'Ações'].map((x) => el('span', {}, x))), ...venda.itens.map(linha)] : [el('div', { class: 't2-vazio' }, 'Nenhum produto ainda. Passe o leitor ou digite o nome no campo ao lado.')])); }
 
@@ -1445,7 +1494,7 @@ AE.ajuda([
   { id: 'leitor', titulo: 'O leitor não funciona', alvo: '#t2-busca', passos: ['Clique no campo "Procurar produto".', 'Passe o leitor de novo. O produto entra sozinho na lista.', 'Se nada aparecer no campo, confira o cabo do leitor.', 'Se o número aparecer e o produto não, procure pelo nome.'] },
   { id: 'quantidade', titulo: 'Coloquei a quantidade errada', alvo: '.t2-qtd', passos: ['Use os botões − e + ao lado do produto.', 'Para quantidade grande, clique no número e digite.', 'Para metro quebrado, use vírgula: 2,5.', 'Para tirar o produto, clique em "Tirar". Tirou sem querer? Clique em "Desfazer".'] },
   { id: 'cabo', titulo: 'Cabo: por metro ou por rolo?', alvo: '.t2-item', passos: ['Olhe o preço do produto antes de colocar a quantidade.', 'Se o preço é de 1 metro, 100 metros é quantidade 100.', 'Se o preço é do rolo inteiro, 1 rolo é quantidade 1.', 'O nome "C/100 MTS" não garante que o preço é do rolo. Na dúvida, pergunte ao responsável.'] },
-  { id: 'preco', titulo: 'O preço está errado ou zerado', alvo: '.t2-item', passos: ['O preço vem do cadastro do Bling e não muda nesta tela.', 'Chame o responsável para corrigir o cadastro.', 'Depois, tire o produto da lista e coloque de novo.', 'Não use o desconto para acertar preço errado.'] },
+  { id: 'preco', titulo: 'O preço está errado ou zerado', alvo: '.t2-item', passos: ['Chame o gerente. Ele clica em "Mudar preço", embaixo do produto, e digita a senha.', 'O preço novo vale só nesta venda ou neste orçamento.', 'Para corrigir de vez, o responsável muda o cadastro no Bling.', 'Não use o desconto para acertar preço errado.'] },
   { id: 'estoque', titulo: 'Apareceu "sem estoque"', alvo: '.t2-item', passos: ['O estoque do Bling pode estar desatualizado. Veja se o produto está na prateleira.', 'Está na mão? Pode vender. Avise o responsável para acertar o estoque.', 'Não está? Fale com o responsável antes de prometer prazo ao cliente.'] },
   { id: 'desconto', titulo: 'Como dar desconto', alvo: '#t2-desc', passos: ['Coloque todos os produtos primeiro.', 'Para arredondar, use "Fechar por" e digite o valor final, por exemplo 100.', 'Para porcentagem, clique em "%". Para tirar um valor, clique em "R$".', 'Passou do máximo? Chame o gerente para liberar com a senha.', 'Para tirar o desconto, apague o número.'] },
   { id: 'gerente', titulo: 'Passou do desconto máximo', alvo: '#t2-desc', passos: ['Diminua o desconto, ou chame o gerente.', 'Ele clica em "Liberar com a senha do gerente" e digita a senha.', 'A liberação vale só para esta venda.', 'Mudou produto, quantidade ou desconto? Precisa liberar de novo.'] },
@@ -2280,10 +2329,40 @@ AE.secao = '';
     }
     return l;
   }
+  // Dentro do Bling não dá para mandar só o NCM: o PUT leva o cadastro inteiro, como o botão Salvar da tela de Produtos (provado em 30/12 com o estoque mínimo).
+  function corpoProduto(cru, mud) {
+    const c = cru || {}, tr = { origem: 0, nFCI: '', ncm: '', cest: '', codListaServicos: '', spedTipoItem: '', codigoItem: '', percentualTributos: 0, valorBaseStRetencao: 0, valorStRetencao: 0, valorICMSSubstituto: 0, codigoExcecaoTipi: '', classeEnquadramentoIpi: '', valorIpiFixo: 0, valorPisFixo: 0, valorCofinsFixo: 0, codigoANP: '', descricaoANP: '', percentualGLP: 0, percentualGasNacional: 0, percentualGasImportado: 0, valorPartida: 0, tipoArmamento: '', descricaoCompletaArmamento: '', dadosAdicionais: '', ...c.tributacao };
+    const lv = c.lojasVirtuais || {}, val = String(c.dataValidade || '').match(/^(\d\d)\/(\d\d)\/(\d{4})$/), pai = c.produtoPai || {};
+    const b = { id: c.id || 0, codigo: '', nome: '', unidade: '', tipo: 'P', situacao: 'A', preco: 0, pesoLiquido: 0, pesoBruto: 0, volumes: 0, itensPorCaixa: 0, gtin: '', gtinEmbalagem: '', tipoProducao: 'P', departamento: '', condicao: 0, marca: '', descricaoComplementar: '', descricaoCurta: '', linkExterno: '', observacoes: '', descricaoEmbalagemDiscreta: '', formato: 'S' };
+    for (const k of Object.keys(b)) if (c[k] != null) b[k] = c[k];
+    Object.assign(b, { dataValidade: val ? val[3] + '-' + val[2] + '-' + val[1] : c.dataValidade || '', freteGratis: !!c.freteGratis, artigoPerigoso: c.artigoPerigoso ? 1 : 0, categoria: { id: (c.categoria && c.categoria.id) || 0 },
+      estoque: { minimo: 0, maximo: 0, crossdocking: 0, localizacao: '', ...c.estoque }, dimensoes: { largura: 0, altura: 0, profundidade: 0, unidadeMedida: 0, ...c.dimensoes }, tributacao: { ...tr, alqValorAproxImpostos: tr.percentualTributos, codigoSeloIPI: tr.codigoSeloIpi || '', grupoProduto: { id: Number(tr.grupoProduto && tr.grupoProduto.id) || 0 } },
+      lojasVirtuais: { idProdutoIntegracao: lv.idProdutoIntegracao || '', sincronizar: lv.sincronizar ? 1 : 0, produtoVariacao: lv.produtoVariacao || '' }, ecommerceCatalog: [], midia: { video: { url: (c.midia && c.midia.video && c.midia.video.url) || '' }, imagens: { interna: [], externa: [] } },
+      linhaProduto: { id: (c.linhaProduto && c.linhaProduto.id) || 0 }, fornecedores: c.fornecedores || [], variacoes: [], actionEstoque: '', tags: [], camposCustomizados: [], nomeVariacao: '', produtoPai: { id: Number(pai.id) || 0, cloneInfo: false }, excluir: false });
+    const { tributacao, estoque, ...resto } = mud; Object.assign(b, resto); Object.assign(b.tributacao, tributacao); Object.assign(b.estoque, estoque); return b;
+  }
+  // o que não foi provado gravando de verdade é recusado: melhor preencher no cadastro do que apagar foto ou marcador
+  function travaProduto(d) {
+    const im = (d.midia && d.midia.imagens) || {}, tem = (l) => Array.isArray(l) && l.length > 0;
+    if ((d.formato || 'S') !== 'S' || tem(d.variacoes) || Number(d.produtoPai && d.produtoPai.id)) return 'tem variação ou composição';
+    if (tem(im.interna) || tem(im.externa) || (d.midia && d.midia.video && d.midia.video.url)) return 'tem foto ou vídeo';
+    if (Object.keys(d.tags || {}).some((k) => k !== 'grupos')) return 'tem marcadores'; if (tem(d.camposCustomizados)) return 'tem campos personalizados'; if (tem(d.listasPrecos)) return 'está em lista de preços'; if (tem(d.duns)) return 'tem código de caixa (DUN)';
+    if (Number(d.lojasVirtuais && d.lojasVirtuais.idProdutoIntegracao) || (d.lojasVirtuais && d.lojasVirtuais.sincronizar)) return 'está ligado a uma loja virtual';
+    if (tem(d.fornecedores)) return 'tem fornecedor com custo'; return '';
+  }
+  const emOrdem = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort((a, b) => (a[0] < b[0] ? -1 : 1))) : x));
+  function mexeuEmOutro(antes, depois, corpo) {
+    const l = [], ve = (a, d, c, nome) => { for (const k of Object.keys(a || {})) { if (nome === '' && /^(dataAlteracao|tags)$/.test(k)) continue; const v = c && c[k]; if (v !== undefined && (v === null || typeof v !== 'object')) continue; if (a[k] && typeof a[k] === 'object' && !Array.isArray(a[k])) ve(a[k], (d || {})[k], v, nome + k + '.'); else if (emOrdem(a[k]) !== emOrdem((d || {})[k])) l.push(nome + k); } };
+    ve(antes, depois, corpo, ''); return l;
+  }
   async function gravarNcm(id, ncm) {
     const d = await lerProduto(id); if (ncmDe(d)) return; // alguém já preencheu: não troca
-    await chamar('PATCH', '/' + id, { tributacao: { ncm: ncm.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3') } }, PRODUTOS);
-    if (ncmDe(await lerProduto(id)) !== ncm) throw new Error('O Bling não guardou o número. Preencha no cadastro do produto.');
+    const trava = travaProduto(d); if (trava) throw new Error('Este produto ' + trava + ', e por isso o NCM só pode ser preenchido no cadastro do Bling.');
+    const mud = { tributacao: { ncm: ncm.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3') } };
+    await chamar('PUT', '/' + id, corpoProduto(d, mud), PRODUTOS);
+    const depois = await lerProduto(id);
+    if (ncmDe(depois) !== ncm) throw new Error('O Bling não guardou o número. Preencha no cadastro do produto.');
+    const outros = mexeuEmOutro(d, depois, mud); if (outros.length) throw new Error('O NCM foi guardado, mas o Bling mudou também: ' + outros.join(', ') + '. Confira o cadastro do produto.');
   }
   // Cadastro rápido do balcão: só nome, celular e CPF, com os mesmos campos que a tela Contatos do Bling manda. Só depois do clique em Cadastrar.
   const CONTATOS = RAIZ + '/contatos', digitos = (t) => String(t || '').replace(/\D/g, '');
@@ -2812,7 +2891,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.40', el = AE.el;
+  const VERSAO = '4.0.0-beta.41', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
@@ -3003,6 +3082,14 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 .t2-oculto{-webkit-text-security:disc}
 .t2-ok{margin:0;color:var(--ae-verde);font-weight:600;font-size:15px}
 .t2-libera .t2-modos{margin:8px 0 0}
+.ae-app .t2-item [data-preco]{min-height:32px;margin-top:2px;padding:0;border:0;background:none;text-decoration:underline;font-weight:500;font-size:14px;color:#1E1E1E}
+.t2-item small{margin-right:10px}
+.t2-item .t2-era{display:block;color:#7A4B00}
+.t2-preco{grid-column:1/-1;padding:14px 16px;border-left:4px solid #F2B632;background:#FFF6DC}
+.t2-preco>label{display:block;max-width:320px;margin-bottom:8px;font-weight:600}
+.t2-preco input{display:block;width:100%;margin-top:4px;background:#fff}
+.t2-preco .t2-modos{display:flex;flex-wrap:wrap;gap:8px}
+.t2-preco .ae-dica{margin:8px 0 0}
 .ae-app .t2-libera .t2-link{min-height:40px;margin-top:4px;border:0;background:none;text-decoration:underline;font-weight:500;font-size:15px}
 @media(max-width:620px){.t2-item{grid-template-columns:minmax(0,1fr) auto}.t2-cabeca{display:none}.t2-item>:first-child{grid-column:1/-1}.t2-item>:last-child{grid-column:1/-1;justify-self:start}}
 
