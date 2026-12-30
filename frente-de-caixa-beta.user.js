@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.38
+// @version      4.0.0-beta.39
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -2741,6 +2741,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
     clearTimeout(tApagar); tApagar = setTimeout(largarQuadro, 10 * 60000); // aberto de novo logo, responde na hora; depois, não pesa
   }
   // só existe junto com a tela nova
+  AE.historicoAberto = () => !!casa && casa.isConnected && !painel.hidden;
   AE.historico = (sim) => { if (sim) { if (!casa) montar(); document.body.append(casa); } else if (casa) { imprimindo = false; if (!painel.hidden) fechar(); largarQuadro(); casa.remove(); } };
 })();
 
@@ -2749,7 +2750,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.38', el = AE.el;
+  const VERSAO = '4.0.0-beta.39', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
@@ -3213,6 +3214,13 @@ body:has(.ae-app) #ae-vendas{display:none}
 @media(max-width:1000px){.ae-selo,.am .ae-resumo span{display:none}}
 body:has(.ae-app) #ae-pdv-barra{display:none!important}
 
+.ae-app .ae-semcaixa{position:absolute;inset:0;z-index:30;display:grid;place-items:center;padding:20px;background:rgba(20,20,20,.62)}
+.ae-semcaixa>div{max-width:560px;padding:26px 30px;border-top:6px solid #F2B632;border-radius:8px;background:#fff;color:#1E1E1E;font-size:17px;line-height:1.45}
+.ae-app .ae-semcaixa h2{margin:0 0 12px;font-size:26px}
+.ae-semcaixa p{margin:0 0 12px}
+.ae-app .ae-semcaixa button{min-height:52px;padding:0 20px;font-size:17px}
+#ae-beta-espera{position:fixed;left:50%;bottom:14px;z-index:2147483000;transform:translateX(-50%);display:flex;align-items:center;gap:14px;max-width:min(760px,94vw);padding:12px 16px;border-radius:8px;background:#232527;color:#fff;font:500 15px/1.4 Inter,system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+#ae-beta-espera button{flex:none;min-height:38px;padding:0 14px;border:1px solid #fff;border-radius:6px;background:none;color:#fff;font:600 14px/1 Inter,system-ui,sans-serif;cursor:pointer}
 #ae-guia [hidden],#ae-guia-foco[hidden]{display:none!important}
 #ae-guia button{width:auto;height:auto;min-height:0;margin-top:0;margin-left:0;margin-bottom:0;text-transform:none;letter-spacing:normal;float:none}
 `; document.head.append(css);
@@ -3222,12 +3230,55 @@ body:has(.ae-app) #ae-pdv-barra{display:none!important}
     const guia = document.getElementById('ae-guia'); if (guia) [...guia.querySelectorAll('button')].find((b) => b.textContent === 'Fechar').click();
     mostrarMenu(false); barra.hidden = true; AE.ajudaDesligada = false;
     AE.iniciar(document.body, { telaNormal: fechar, selo }); AE.historico(true); // página inteira: menu e pedidos do Bling voltam ao fechar
+    esperarCaixa(false); vigiarCaixa();
   }
   function fechar() {
     if (AE.fecharAjuda) AE.fecharAjuda();
     AE.historico(false);
     document.querySelectorAll('.ae-app, .ae-foco').forEach((x) => x.remove());
     barra.hidden = false; AE.ajudaDesligada = true;
+  }
+  // ---------- caixa do Bling ----------
+  // Ao entrar de novo, o Bling pede para escolher a loja, e a tela nova cobre essa janela. Sem isso o pedido só era recusado no envio (30/12).
+  const VOLTA = 'ae-beta-volta-caixa';
+  function semCaixa() { // se não der para ler, não atrapalha: o envio confere de novo
+    try { const c = (typeof store !== 'undefined' ? store : window.store).getConfigs(); return !Number(c.idControleCaixa) || !Number(c.idLojaControleCaixa); } catch (e) { return false; }
+  }
+  let olhando = 0, voltando = 0;
+  function vigiarCaixa() {
+    clearInterval(olhando);
+    let vezes = 0, dispensado = false, antes = '';
+    olhando = setInterval(() => {
+      const app = document.querySelector('.ae-app'); if (!app) { clearInterval(olhando); return; }
+      if (AE.atual === 'inicio' && antes !== 'inicio') dispensado = false; // cliente novo: avisa de novo
+      antes = AE.atual;
+      vezes = semCaixa() ? vezes + 1 : 0;
+      const q = app.querySelector('.ae-semcaixa');
+      if (!vezes) { if (q) tirar(app); return; }
+      if (vezes > 1 && !q && !dispensado && !AE.historicoAberto() && !document.querySelector('.ae-foco') && !app.querySelector('#t3-nota') && !app.querySelector('#ae-avancar:disabled')) avisarCaixa(app, () => { dispensado = true; tirar(app); });
+    }, 1000);
+  }
+  function tirar(app) { app.querySelector('.ae-semcaixa').remove(); AE.historico(true); [...app.children].forEach((x) => { x.inert = false; }); const c = app.querySelector('#t2-busca, input'); if (c) c.focus(); }
+  function avisarCaixa(app, dispensar) {
+    if (AE.fecharAjuda) AE.fecharAjuda();
+    AE.historico(false); // as abas Vendas e Propostas ficam por cima da tela
+    [...app.children].forEach((x) => { x.inert = true; });
+    const ok = el('button', { type: 'button', class: 'ae-ok', onclick: () => { fechar(); esperarCaixa(true); } }, 'Escolher o caixa');
+    app.append(el('div', { class: 'ae-semcaixa' }, el('div', { role: 'alertdialog', 'aria-labelledby': 'ae-sc-t', 'aria-describedby': 'ae-sc-d' }, el('h2', { id: 'ae-sc-t' }, 'Falta escolher o caixa'),
+      el('p', { id: 'ae-sc-d' }, 'O Bling está esperando você escolher a loja. Sem isso, o pedido não vai para o caixa.'),
+      el('p', {}, 'Clique no botão, confira a loja na janela do Bling e clique em Ok. Esta tela volta sozinha, com a venda guardada.'),
+      el('div', { class: 'tp-botoes' }, ok, el('button', { type: 'button', onclick: dispensar }, 'Agora não')))));
+    ok.focus();
+  }
+  // tela normal do Bling à vista até o caixa ser escolhido; o Bling pode recarregar a página no meio
+  function esperarCaixa(sim) {
+    clearInterval(voltando); const velho = document.getElementById('ae-beta-espera'); if (velho) velho.remove();
+    try { if (sim) sessionStorage.setItem(VOLTA, String(Date.now())); else sessionStorage.removeItem(VOLTA); } catch (e) { /* sem storage */ }
+    if (!sim) return;
+    document.body.append(el('div', { id: 'ae-beta-espera', role: 'status' }, el('span', {}, 'Confira a loja e clique em Ok. Se a janela não aparecer, clique em "Abrir caixa", no alto. A tela nova volta sozinha.'),
+      el('button', { type: 'button', onclick: abrir }, 'Voltar agora')));
+    let vezes = 0;
+    voltando = setInterval(() => { vezes = semCaixa() ? 0 : vezes + 1; if (vezes > 1) abrir(); }, 1000);
   }
   // um botão só, discreto; as opções ficam dentro, para não disputar espaço com a tela do Bling
   const menu = el('div', { id: 'ae-beta-menu', hidden: true }, el('p', {}, 'A tela nova vale de verdade: o pedido vai para o caixa e a proposta é salva no Bling.'));
@@ -3239,4 +3290,5 @@ body:has(.ae-app) #ae-pdv-barra{display:none!important}
   if (/pdv\.php/.test(location.pathname)) menu.append(el('button', { type: 'button', id: 'ae-beta-abrir', onclick: abrir }, 'Abrir a tela nova'));
   menu.append(el('button', { type: 'button', id: 'ae-beta-raio-x', title: 'Mostra o que falta na tela e baixa um arquivo com os nomes dos campos da tela, sem valores nem dados de clientes', onclick: () => { mostrarMenu(false); AE.raioX(); } }, 'Raio-X com passo a passo (para o suporte)'));
   document.body.append(barra);
+  try { const v = Number(sessionStorage.getItem(VOLTA)); if (v && /pdv\.php/.test(location.pathname)) { if (Date.now() - v < 600000) esperarCaixa(true); else sessionStorage.removeItem(VOLTA); } } catch (e) { /* sem storage */ }
 })();
