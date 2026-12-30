@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.37
+// @version      4.0.0-beta.38
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -1612,10 +1612,18 @@ AE.secao = '';
     return s;
   }
   const emblema = () => el('span', { class: 'am-emb', 'aria-hidden': 'true' }, el('i'), el('i'));
+  // lâmpada de filamento ST64 pendurada pelo fio: vidro âmbar, soquete preto, rosca de latão e filamento em ziguezague
+  const FILAMENTO = 'M194 152L179 238L198 148L194 243L205 146L210 245L215 146L226 243L222 148L241 238L226 152';
   const lampada = () => svg('am-lampada', '0 0 420 360',
-    '<defs><linearGradient id="am-cone" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD56B" stop-opacity=".8"/><stop offset="1" stop-color="#FFD56B" stop-opacity="0"/></linearGradient></defs>' +
-    '<g class="balanca"><path class="c" d="M128 172H292L420 360H0Z"/><path d="M210 0V84" stroke="#232527" stroke-width="4"/><rect x="196" y="78" width="28" height="20" rx="4" fill="#232527"/>' +
-    '<circle class="g" cx="210" cy="170" r="25"/><path d="M190 96H230C234 126 288 130 296 172H124C132 130 186 126 190 96Z" fill="#D8131A"/><path d="M124 166H296V175H124Z" fill="#A80D13"/></g>');
+    '<defs><radialGradient id="am-halo"><stop offset="0" stop-color="#FFB638" stop-opacity=".85"/><stop offset=".38" stop-color="#FFC95C" stop-opacity=".42"/><stop offset="1" stop-color="#FFD56B" stop-opacity="0"/></radialGradient>' +
+    '<linearGradient id="am-vidro" x1="0" x2="1"><stop offset="0" stop-color="#A9620F" stop-opacity=".62"/><stop offset=".3" stop-color="#E9A23B" stop-opacity=".34"/><stop offset=".7" stop-color="#E9A23B" stop-opacity=".3"/><stop offset="1" stop-color="#A9620F" stop-opacity=".62"/></linearGradient>' +
+    '<linearGradient id="am-latao" x1="0" x2="1"><stop offset="0" stop-color="#7A5A1E"/><stop offset=".35" stop-color="#E8C878"/><stop offset="1" stop-color="#7A5A1E"/></linearGradient></defs>' +
+    '<g class="balanca"><circle class="c" cx="210" cy="205" r="205" fill="url(#am-halo)"/><path d="M210-60V54" stroke="#232527" stroke-width="4"/>' +
+    '<path d="M203 46H217L221 58H227Q231 58 231 62V96H189V62Q189 58 193 58H199Z" fill="#232527"/><path d="M194 64V90" stroke="#5C6166" stroke-width="2.5" stroke-linecap="round"/><path d="M192 96H228V101H226V106H194V101H192Z" fill="url(#am-latao)"/>' +
+    '<path d="M203 106H217L214 138H206Z" fill="#fff" opacity=".4"/><path d="M207 134L194 152M213 134L226 152M210 134V146M210 146V245" stroke="#6B5A48" stroke-width="1.4" fill="none"/>' +
+    '<path class="f" d="' + FILAMENTO + '"/><path class="q" d="' + FILAMENTO + '"/>' +
+    '<path d="M194 106C194 146 158 168 158 220C158 262 184 286 210 286C236 286 262 262 262 220C262 168 226 146 226 106Z" fill="url(#am-vidro)" stroke="#9A5B12" stroke-opacity=".75" stroke-width="2"/>' +
+    '<path d="M197 128C193 158 171 178 170 214" stroke="#fff" stroke-width="5" stroke-linecap="round" fill="none" opacity=".6"/><path d="M173 230C175 242 181 253 189 261" stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none" opacity=".45"/></g>');
   const bulbo = () => svg('am-bulbo', '0 0 26 40',
     '<circle class="h" cx="13" cy="15" r="20"/><path class="v" d="M8 28C8 23 3 21 3 14A10 10 0 0 1 23 14C23 21 18 23 18 28Z"/><path d="M8 31H18M9 35H17M13 36V40" stroke="#A9AEB3" stroke-width="3"/>');
 
@@ -1663,7 +1671,7 @@ AE.secao = '';
         if (!oi) { oi = el('span', { class: 'am-oi' }); p.querySelector('.am-lampada').after(oi); }
         if (oi.textContent !== nome) oi.textContent = nome;
       });
-      if (luz === false && ligada) piscar('am-acende', 1600);
+      if (luz === false && ligada) piscar('am-acende', 2400);
       luz = ligada; marcar('luz', ligada ? '1' : '');
     }
     function acabarFesta() { clearTimeout(fimFesta); fimFesta = 0; const f = caixa.querySelector('.am-festa'); if (f) f.remove(); }
@@ -2723,7 +2731,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.37', el = AE.el;
+  const VERSAO = '4.0.0-beta.38', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
@@ -3016,16 +3024,23 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 .am .ae-dir:has(.am-lampada),.am .ae-dir:has(.am-festa){position:relative;padding:0;overflow:hidden;background:#E3E5E7}
 .am[data-luz="1"] .ae-dir:has(.am-lampada),.am .ae-dir:has(.am-festa){background:#FFF8E6}
 .am .ae-vazio,.am .t2-vazio{display:flex;flex-direction:column;align-items:center;height:100%;min-height:330px;padding:0 24px;color:var(--ae-suave);font-size:16px;text-align:center}
-.am-lampada{flex:0 1 auto;width:min(100%,420px);height:min(60%,360px);min-height:210px;overflow:visible}
-.am-lampada .c{fill:url(#am-cone);opacity:0}
-.am-lampada .g{fill:#C3C7CA;transition:fill .15s}
-.am[data-luz="1"] .am-lampada .c{opacity:1}
-.am[data-luz="1"] .am-lampada .g{fill:#FFE08A}
-.am.am-acende .am-lampada .c{animation:am-pisca .5s linear}
-.am.am-acende .am-lampada .balanca{animation:am-balanca 1.5s ease-out;transform-origin:210px 0}
+.am-lampada{flex:0 1 auto;width:min(100%,420px);height:min(60%,360px);min-height:210px;overflow:visible;transform-origin:50% 0}
+.am-lampada .c{opacity:0}
+.am-lampada .f,.am-lampada .q{fill:none;stroke-linejoin:round;stroke-linecap:round}
+.am-lampada .f{stroke:#7D5B3C;stroke-width:2.2}
+.am-lampada .q{stroke:#FFF6D2;stroke-width:1.5;opacity:0}
+.am[data-luz="1"] .am-lampada{animation:am-embalo 3.6s 2.4s ease-in-out infinite alternate}
+.am[data-luz="1"] .am-lampada .c,.am[data-luz="1"] .am-lampada .q{opacity:1}
+.am[data-luz="1"] .am-lampada .f{stroke:#FF7F0A;stroke-width:5}
+.am.am-acende .am-lampada .c{animation:am-clareia 1.5s ease-out}
+.am.am-acende .am-lampada .q{animation:am-clareia 1.3s ease-in}
+.am.am-acende .am-lampada .f{animation:am-esquenta 1.3s ease-out}
+.am.am-acende .am-lampada .balanca{animation:am-balanca 2.4s ease-in-out;transform-origin:210px -60px}
 .am-oi{display:block;margin:4px 0;color:var(--am-preto);font:600 26px/1.2 var(--am-titulo)}
-@keyframes am-pisca{0%{opacity:0}12%{opacity:.9}22%{opacity:.1}38%{opacity:.8}48%{opacity:.3}100%{opacity:1}}
-@keyframes am-balanca{0%{transform:rotate(0)}20%{transform:rotate(2.6deg)}45%{transform:rotate(-1.7deg)}70%{transform:rotate(.8deg)}100%{transform:rotate(0)}}
+@keyframes am-esquenta{0%{stroke:#7D5B3C;stroke-width:2.2}30%{stroke:#B8330A;stroke-width:3}65%{stroke:#F0640F;stroke-width:4}}
+@keyframes am-clareia{0%,18%{opacity:0}45%{opacity:.35}55%{opacity:.25}}
+@keyframes am-balanca{0%,100%{transform:rotate(0)}18%{transform:rotate(3.4deg)}42%{transform:rotate(-2.4deg)}66%{transform:rotate(1.4deg)}85%{transform:rotate(-.5deg)}}
+@keyframes am-embalo{0%{transform:rotate(0)}100%{transform:rotate(1.3deg)}}
 .am .t2-item.am-novo{position:relative;z-index:0}
 .am .t2-item.am-novo::before{content:"";position:absolute;inset:0 -14px;z-index:-1;background:var(--am-luz);opacity:0;pointer-events:none;animation:am-clarao .9s ease-out}
 .am .t2-item.am-novo .t2-tot{animation:am-pulo .3s ease-out}
