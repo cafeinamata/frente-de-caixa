@@ -1,4 +1,4 @@
-# Frente de Caixa América: beta 4.0.0-beta.35
+# Frente de Caixa América: beta 4.0.0-beta.36
 
 Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 
@@ -8,7 +8,7 @@ Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 
 ## Instalar ou atualizar (em cada computador)
 1. No Chrome da loja, que já tem o Tampermonkey, abra [este link de instalação](https://github.com/cafeinamata/frente-de-caixa/raw/claude/project-thread-3koygc/frente-de-caixa-beta.user.js).
-2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.35, e clique em **Instalar** (ou **Atualizar**, se já tiver um beta anterior).
+2. Confira o nome **BETA Frente de Caixa América** e a versão 4.0.0-beta.36, e clique em **Instalar** (ou **Atualizar**, se já tiver um beta anterior).
    - Se a página não abrir: abra `frente-de-caixa-beta.user.js` aqui no GitHub e clique em **Copy raw file**. No ícone do Tampermonkey > **Painel**, clique no **+** ou, se já existir, no nome do **BETA** (não abra o 3.0.3). Apague tudo, cole e salve com Ctrl+S.
 3. Abra ou recarregue o Frente de Caixa do Bling. No alto, à direita, aparece um botão amarelo **BETA**, com as duas opções dentro.
 
@@ -40,6 +40,9 @@ Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 ## O que mudou no beta 7
 - As buscas de vendedor, cliente e produto, o preço, o estoque e as formas de pagamento vêm do Bling. É só leitura: nada é gravado.
 - Em janela pequena, o botão "Fechar o teste" fica à esquerda, longe da aba "Vendas do dia".
+
+## O que mudou no beta 36
+- Embaixo do campo do NCM aparecem até 3 sugestões, tiradas dos produtos parecidos do cadastro, e o NCM padrão. Cada uma mostra um produto que já usa aquele número, e um clique preenche o campo.
 
 ## O que mudou no beta 35
 - Produto sem NCM não trava mais a NFC-e: o número já vem preenchido (o mais usado nos produtos parecidos ou, se não houver, o padrão 8536.90.90) e um clique grava no cadastro, fecha a venda e gera a nota.

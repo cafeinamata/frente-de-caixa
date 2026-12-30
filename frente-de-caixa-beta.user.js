@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.35
+// @version      4.0.0-beta.36
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -1049,9 +1049,21 @@
       if (p.nota === 'ncm') { if (app.venda === venda) app.mudou(); redesenhar(); return; }
       p.recado = ''; await gerar();
     }
+    const pontos = (n) => String(n || '').replace(/\D/g, '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3');
+    // o campo do NCM e, embaixo, as sugestões: um clique preenche
+    function campoNcm(f, i) {
+      const campo = el('input', { type: 'text', id: 't3-ncm-' + i, inputMode: 'numeric', maxLength: 10, placeholder: '0000.00.00', autocomplete: 'off', value: pontos(f.ncm), oninput: () => marcar(), onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); corrigir(); } } });
+      const inicial = String(f.ncm || '').replace(/\D/g, ''), dica = el('span', {});
+      const ops = (f.opcoes || []).map((o) => [o, el('button', { type: 'button', onclick: () => { campo.value = pontos(o.ncm); f.ncm = o.ncm; app.avisar(''); marcar(); } }, el('strong', {}, pontos(o.ncm)),
+        el('span', {}, o.n ? 'Usado em: ' + (o.ex || 'produto parecido') + (o.n > 1 ? ' e mais ' + (o.n - 1) : '') : 'Padrão, material elétrico em geral'))]);
+      const marcar = () => { const v = campo.value.replace(/\D/g, ''); ops.forEach(([o, b]) => b.setAttribute('aria-pressed', String(o.ncm === v))); dica.textContent = !f.de ? 'Digite os 8 números.' : v === inicial && !ops.some(([o]) => o.n && o.ncm === v) ? f.de : ''; dica.hidden = !dica.textContent; };
+      marcar();
+      return el('div', {}, el('label', {}, el('strong', {}, f.nome), campo, dica),
+        ops.length > 0 && el('div', { class: 't3-sugestoes', role: 'group', 'aria-label': 'Sugestões de NCM para ' + f.nome }, el('p', {}, 'Sugestões para este produto'), ops.map((x) => x[1])));
+    }
     const titulo = { '': 'Pedido ' + p.numero + ' enviado para o caixa', gerando: 'Gerando a NFC-e…', ncm: 'Produto sem NCM', pronta: 'NFC-e autorizada', existe: 'O pedido já tem NFC-e', erro: 'A NFC-e não saiu', duvida: 'Não sei se a NFC-e saiu' }[p.nota];
     const texto = { '': 'Quer gerar a NFC-e agora? Ao gerar, a venda é finalizada no Bling e a nota sai na impressora do caixa.', gerando: 'Não feche a página.',
-      ncm: 'Já deixei um NCM preenchido. Clique no botão para gravar no cadastro do produto, fechar a venda e gerar a nota. Se souber o número certo, troque antes.',
+      ncm: 'Confira o número e clique no botão: ele fica gravado no produto, a venda fecha e a nota sai.',
       pronta: (p.obs ? '' : 'O caixa imprime a nota do pedido ' + p.numero + ' sozinho. ') + 'Falta só receber do cliente.',
       existe: 'Não gerei outra. Veja com o caixa se ela foi autorizada e impressa.',
       erro: motivo + (p.finalizado ? ' A venda já foi finalizada: veja a nota em Vendas > NFC-e antes de tentar de novo.' : ' O pedido ' + p.numero + ' continua em aberto na lista do caixa.'),
@@ -1061,9 +1073,7 @@
     const tentar = !(p.nota === 'erro' && p.finalizado);
     raiz.append(el('div', { class: 't3 ae-duas' }, el('div', { class: 'ae-esq' }, el('section', { class: 'tp-pronta', id: 't3-nota', role: 'status' }, el('h2', {}, titulo),
       p.alerta && el('p', {}, el('strong', {}, p.alerta)), p.obs && el('p', {}, el('strong', {}, p.obs)), p.nota === 'ncm' && motivo && el('p', {}, el('strong', {}, motivo)), el('p', {}, texto),
-      p.nota === 'ncm' && el('div', { class: 't3-ncm' }, p.faltam.map((f, i) => el('label', {}, el('strong', {}, f.nome),
-        el('input', { type: 'text', id: 't3-ncm-' + i, inputMode: 'numeric', maxLength: 10, placeholder: '0000.00.00', autocomplete: 'off', value: f.ncm ? f.ncm.replace(/\D/g, '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3') : '', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); corrigir(); } } }),
-        el('span', {}, f.de || 'Não achei produto parecido com NCM. Digite os 8 números.')))),
+      p.nota === 'ncm' && el('div', { class: 't3-ncm' }, p.faltam.map((f, i) => campoNcm(f, i))),
       el('p', {}, 'Total: ', el('strong', {}, total), ' · ' + formas),
       !['gerando', 'pronta', 'existe'].includes(p.nota) && el('div', { class: 'tp-botoes' }, tentar && botao({ '': 'Gerar NFC-e', ncm: 'Usar este NCM e gerar NFC-e', erro: 'Tentar de novo', duvida: 'Conferir' }[p.nota], p.nota === 'ncm' ? corrigir : gerar, true), (!p.nota || p.nota === 'ncm') && botao('Não, o caixa resolve', () => app.avancar())))), tabela(venda)));
     AE.notaEm = Date.now(); // logo depois de aparecer, um Enter a mais não gera nota
@@ -2140,19 +2150,29 @@ AE.secao = '';
   const lerProduto = async (id) => (await chamar('GET', '/' + id, null, PRODUTOS)).data || {};
   const ncmDe = (d) => { const n = String((d.tributacao && d.tributacao.ncm) || '').replace(/\D/g, ''); return n.length === 8 && Number(n) ? n : ''; };
   // reserva para o produto sem NCM e sem parecido, para a nota sair (pedido de Alisson, 30/12). Código geral de material elétrico, já aceito pela SEFAZ em nota da loja.
-  const NCM_PADRAO = { ncm: '85369090', de: 'NCM padrão, para a nota sair. Não achei produto parecido: confira depois no cadastro.' };
-  // sugere o NCM mais comum entre os produtos que começam com as mesmas palavras
+  const NCM_PADRAO = '85369090';
+  // Sugestões tiradas dos produtos da loja que começam com as mesmas palavras: das 3 primeiras até só a primeira.
+  // Já vem preenchido o mais comum entre os que batem 3 ou 2 palavras; uma só engana ("LAMP" traz interruptor e parafuso), então só aparece para escolher.
   async function sugerirNcm(id, nome) {
-    const palavras = nome.split(/\s+/).filter(Boolean);
-    for (const q of [3, 2]) { // uma palavra só engana: "LAMP" traz interruptor e parafuso
-      if (palavras.length < q) continue;
-      let l; try { l = await procurar('produtos', palavras.slice(0, q).join(' '), { apenasVenda: 'S' }); } catch (e) { return NCM_PADRAO; }
-      const ns = (await Promise.all(l.filter((x) => String(x.id) !== String(id)).slice(0, 8).map((x) => lerProduto(x.id).then(ncmDe, () => '')))).filter(Boolean);
-      if (!ns.length) continue;
-      const conta = (n) => ns.filter((x) => x === n).length, ncm = ns.reduce((a, b) => (conta(b) > conta(a) ? b : a));
-      return { ncm, de: 'Sugestão: usado em ' + conta(ncm) + ' de ' + ns.length + ' produtos parecidos.' };
+    const palavras = nome.split(/\s+/).filter(Boolean), vistos = new Set([String(id)]), opcoes = [];
+    let r = { ncm: '', de: '' };
+    for (const q of [3, 2, 1]) {
+      if (palavras.length < q || opcoes.length >= 3) continue;
+      let l; try { l = await procurar('produtos', palavras.slice(0, q).join(' '), { apenasVenda: 'S' }); } catch (e) { break; }
+      l = l.filter((x) => !vistos.has(String(x.id))).slice(0, 8); l.forEach((x) => vistos.add(String(x.id)));
+      const ps = (await Promise.all(l.map((x) => lerProduto(x.id).then((d) => ({ ncm: ncmDe(d), nome: texto(d.nome || x.nome || x.value || '') }), () => ({ ncm: '' }))))).filter((x) => x.ncm);
+      const novas = [];
+      for (const x of ps) {
+        const o = opcoes.concat(novas).find((y) => y.ncm === x.ncm);
+        if (o) o.n++; else novas.push({ ncm: x.ncm, n: 1, ex: x.nome });
+      }
+      novas.sort((x, y) => y.n - x.n); opcoes.push(...novas);
+      if (!r.ncm && q > 1 && novas.length) r = { ncm: novas[0].ncm, de: 'Sugestão: usado em ' + novas[0].n + ' de ' + ps.length + ' produtos parecidos.' };
     }
-    return NCM_PADRAO;
+    opcoes.splice(3);
+    if (!r.ncm) r = { ncm: NCM_PADRAO, de: 'NCM padrão, para a nota sair. Não achei produto bem parecido: confira depois no cadastro.' };
+    if (!opcoes.some((o) => o.ncm === NCM_PADRAO)) opcoes.push({ ncm: NCM_PADRAO, n: 0, ex: '' });
+    return { ...r, opcoes };
   }
   async function semNcm(itens) {
     const l = [];
@@ -2684,7 +2704,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.35', el = AE.el;
+  const VERSAO = '4.0.0-beta.36', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
@@ -3114,6 +3134,11 @@ dialog.t2-pa.t2-pa.t2-pa{margin:auto;padding:0}
 @media(max-width:800px){.t2-pa-linha{grid-template-columns:minmax(0,1fr) 90px 120px;gap:8px}.t2-pa-linha>span:nth-child(2),.t2-pa-linha>span:nth-child(3){display:none}}
 .t3-ncm{display:grid;gap:14px;margin:4px 0 14px}
 .t3-ncm label{display:grid;gap:5px}
+.ae-app .t3-sugestoes{display:grid;gap:5px;margin-top:8px}
+.ae-app .t3-sugestoes p{margin:0;font-weight:600}
+.ae-app .t3-sugestoes button{display:flex;gap:12px;align-items:baseline;text-align:left;padding:5px 12px;min-height:36px;background:#fff;border:1px solid #B9C1CA;color:#1E1E1E;font-weight:400}
+.ae-app .t3-sugestoes button strong{white-space:nowrap}
+.ae-app .t3-sugestoes button[aria-pressed=true]{border:2px solid #1E1E1E;background:#FFF1CC;padding:4px 11px}
 .ae-app .t3-ncm input{width:190px;height:46px;padding:0 12px;border:2px solid #1E1E1E;border-radius:6px;font:600 20px/1 Inter,system-ui,sans-serif}
 .t3-ncm span{color:#555;font-size:14px}
 .ae-selo{align-self:center;color:#6A6F74;font:500 13px/1 Inter,system-ui,sans-serif;white-space:nowrap}
