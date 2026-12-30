@@ -229,7 +229,7 @@
   // depois de alterar, confere se o Bling mexeu em algo que não foi pedido
   const emOrdem = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort((a, b) => (a[0] < b[0] ? -1 : 1))) : x));
   function mexeuEmOutro(antes, depois, corpo) {
-    const l = [], ve = (a, d, c, nome) => { for (const k of Object.keys(a || {})) { if (nome === '' && /^(dataAlteracao|tags)$/.test(k)) continue; const v = c && c[k]; if (v !== undefined && (v === null || typeof v !== 'object')) continue; if (v && a[k] && typeof a[k] === 'object') ve(a[k], (d || {})[k], v, nome + k + '.'); else if (emOrdem(a[k]) !== emOrdem((d || {})[k])) l.push(nome + k); } };
+    const l = [], ve = (a, d, c, nome) => { for (const k of Object.keys(a || {})) { if (nome === '' && /^(dataAlteracao|tags)$/.test(k)) continue; const v = c && c[k]; if (v !== undefined && (v === null || typeof v !== 'object')) continue; if (a[k] && typeof a[k] === 'object' && !Array.isArray(a[k])) ve(a[k], (d || {})[k], v, nome + k + '.'); else if (emOrdem(a[k]) !== emOrdem((d || {})[k])) l.push(nome + k); } };
     ve(antes, depois, corpo, ''); return l;
   }
   const VAZIO = { id: '', n: '', c: '', gtin: '', marca: '', un: 'PC', emb: 0, p: 0, cu: 0, ncm: '', cest: '', ori: '0', pb: 0, pl: 0, min: 0, max: 0, loc: '', grupo: '', e: null, sit: 'A', fmt: 'S', forn: '' };
