@@ -5,29 +5,29 @@ let ruins=0;const ok=(n,c,x)=>{if(!c)ruins++;console.log((c?'ok    ':'FALHA ')+n
 const P=Array.from({length:130},(_,i)=>({id:1000+i,nome:i===5?'<img src=x onerror=window.furo=1> CABO &amp; FIO':i<10?['CABO FLEX 2,5MM AZUL','CABO FLEX 2,5MM PRETO','LAMP. LED 9W 3000K','LAMP. LED 9W 6500K','DISJUNTOR 1P 20A','','TOMADA 10A BRANCA','FITA ISOLANTE 20M','REFLETOR LED 50W','CABO PP 2X1,5'][i]:'ITEM EXEMPLO '+String(i).padStart(3,'0'),codigo:String(i+1).padStart(6,'0'),preco:[2.9,2.9,9.5,9.5,16.9,1,11,8.5,64.9,5.1][i]||10,estoque:i===1?0:50+i,gtin:i===2?'7891000000015':'',unidade:i<2?'MT':'PC',marca:'MARCA'}));
 (async()=>{
  const b=await chromium.launch(),cx=await b.newContext({viewport:{width:1366,height:768},locale:'pt-BR',timezoneId:'America/Sao_Paulo'}),pg=await cx.newPage();pg.setDefaultTimeout(5000);
- const erros=[],posts=[],patches=[];pg.on('pageerror',e=>erros.push(e.message));let modo='ok',nPost=0;
+ const erros=[],posts=[],patches=[],puts=[];pg.on('pageerror',e=>erros.push(e.message));let modo='ok',nPost=0;
  const prop={},lista=[];for(let i=1;i<=105;i++){prop[i]={numero:String(2000+i),data:'2026-12-29',contato:{id:i%2?50:9,nome:i%2?'Consumidor Final':'Construtora Modelo'},vendedor:{id:7},nomeVendedor:'Ana Exemplo',validade:'10 dias',situacao:'Rascunho',observacoes:'Pagamento combinado: Pix\nObra',desconto:i===105?'1,00':'0,00',total:i===105?'28,00':'29,00',itens:[{produto:{id:1000,descricao:'CABO FLEX 2,5MM AZUL'},codigo:'000001',unidade:'MT',quantidade:'10,00',valor:'2,90',precoLista:'2,90',total:'29,00'}]};lista.unshift({id:i,numeroProposta:2000+i,nome:prop[i].contato.nome,idContato:String(prop[i].contato.id),data:'2026-12-29',totalOrcamento:prop[i].total.replace(',','.')})}
- const cad={};const prodD=id=>cad[id]||(cad[id]=(x=>({id:x.id,nome:x.nome.replace('&amp;','&'),codigo:x.codigo,preco:x.preco,unidade:x.unidade,marca:x.marca,gtin:x.gtin,itensPorCaixa:1,pesoBruto:0.01255,pesoLiquido:0,formato:id==1003?'V':'S',situacao:'A',tributacao:{ncm:'8544.49.00',origem:0,cest:''},estoque:{minimo:5,maximo:0,saldoVirtualTotal:x.estoque,localizacao:'A1'},fornecedor:{precoCusto:id==1000?2:0,contato:{nome:'FORN EXEMPLO'}}}))(P.find(p=>p.id==id)));
+ const cad={};const prodD=id=>cad[id]||(cad[id]=(x=>({id:x.id,nome:x.nome.replace('&amp;','&'),codigo:x.codigo,preco:x.preco,unidade:x.unidade,marca:x.marca,gtin:x.gtin,itensPorCaixa:1,pesoBruto:0.01255,pesoLiquido:0,formato:id==1003?'V':'S',situacao:'A',tributacao:{ncm:'8544.49.00',origem:0,cest:''},categoria:{id:1,descricao:'ABRA\u00c3\u0087ADEIRAS'},estoque:{minimo:5,maximo:0,localizacao:'A1'},fornecedores:id==1000?[{padrao:true,precoCusto:2,contato:{nome:'FORN EXEMPLO'}}]:[]}))(P.find(p=>p.id==id)));
  await cx.route('**/*',async rt=>{const q=rt.request(),u=new URL(q.url()),t=(u.searchParams.get('term')||'').toLowerCase(),c=q.postData()&&q.method()!=='GET'&&u.pathname.includes('Api')?JSON.parse(q.postData()):null,j=(x,s=200)=>rt.fulfill({status:s,json:x});
   if(u.pathname==='/pdv.php')return rt.fulfill({contentType:'text/html; charset=utf-8',body:'<body><style>button{background:red;width:3px}</style><p>pagina do bling</p></body>'});
   if(u.pathname.includes('impressao'))return rt.fulfill({contentType:'text/html',body:'<div id="slot_orcamento">x</div>'});
-  if(u.pathname.includes('vendedores'))return j([{id:7,value:'Ana Exemplo'},{id:8,value:'Bruno Exemplo'}].filter(x=>x.value.toLowerCase().includes(t)));
+  if(u.pathname.includes('vendedores'))return j([{id:7,value:'Ana Exemplo'},{id:8,value:'Bruno Exemplo'}].filter(x=>x.value.toLowerCase().startsWith(t)));
   if(u.pathname.includes('contatos.lookup'))return j([{id:50,value:'Consumidor Final',cnpj:''},{id:9,value:'Construtora Modelo',cnpj:'11.222.333/0001-81'}].filter(x=>(x.value+x.cnpj.replace(/\D/g,'')).toLowerCase().includes(t)));
   if(u.pathname.includes('produtos.lookup'))return j([...P,...Object.values(cad).filter(x=>x.id>=5000)].filter(x=>[x.nome,x.codigo,x.gtin].some(y=>String(y).toLowerCase().includes(t))).map(x=>({id:x.id,nome:x.nome,codigo:x.codigo})));
   const api=u.pathname.replace('/Api/v3','');
   if(api.endsWith('/obter-sequencia'))return j({data:2106+posts.length});
   if(api.endsWith('/propostas-comerciais/list')){const g=+u.searchParams.get('pagina'),l=+u.searchParams.get('limite');return j({data:lista.slice((g-1)*l,g*l)})}
   if(api==='/propostas-comerciais'&&q.method()==='POST'){nPost++;if(modo==='4xx')return j({error:{fields:[{msg:'Campo inválido'}]}},400);const id=106+posts.length;posts.push(c);prop[id]={...c,numero:c.numero,data:'2026-12-30',nomeVendedor:'Ana Exemplo'};lista.unshift({id,numeroProposta:+c.numero,nome:c.contato.nome,idContato:c.contato.id,totalOrcamento:c.total.replace(',','.')});if(modo==='some'){modo='ok';return j({},502)}return j({data:{id}})}
-  let m;if(m=api.match(/^\/propostas-comerciais\/(\d+)$/))return j({data:prop[m[1]]});
+  let m;if(m=api.match(/^\/propostas-comerciais\/(\d+)$/)){if(q.method()==='PUT'){puts.push(c);if(modo==='4xx')return j({error:{fields:[{msg:'Recusado'}]}},400);const p=prop[m[1]];Object.assign(p,c,{params:p.params,data:p.data});const x=lista.find(x=>x.id==m[1]);x.totalOrcamento=c.total;if(modo==='some'){modo='ok';return j({},502)}return j({data:{}})}return j({data:prop[m[1]]})}
   if(m=api.match(/^\/produtos\/(\d+)$/)){const d=prodD(m[1]);if(q.method()==='PATCH'){patches.push(c);for(const k in c)if(typeof c[k]==='object')Object.assign(d[k],c[k]);else d[k]=c[k];return j({data:{}})}return j({data:d})}
-  if(api==='/produtos'&&q.method()==='POST'){posts.push(c);cad[5000]={...prodD(1010),marca:'',gtin:'',tributacao:{ncm:'',origem:0},id:5000,estoque:{},fornecedor:{},...c};return j({data:{id:5000}})}
+  if(api==='/produtos'&&q.method()==='POST'){posts.push(c);cad[5000]={...prodD(1010),marca:'',gtin:'',tributacao:{ncm:'',origem:0},id:5000,estoque:{},fornecedores:[],...c};return j({data:{id:5000}})}
   if(api==='/contatos/tipos')return j({data:[{id:3,tipoContato:'Cliente'}]});
   if(api==='/contatos'){posts.push(c);return j({data:{id:77}})}
   return rt.fulfill({status:204,body:''})});
  await pg.goto('https://www.bling.com.br/pdv.php');
- await pg.evaluate(P=>{window.sc=false;window.store={state:{orderData:{id:0},paymentInfo:{idDeposito:5},priceList:{enabled:false}},getConfigs:()=>({idLojaControleCaixa:sc?0:3,idControleCaixa:sc?0:4})};
+ await pg.evaluate(P=>{window.store={state:{orderData:{id:0},paymentInfo:{idDeposito:5},priceList:{enabled:false}},getConfigs:()=>({idLojaControleCaixa:0})};
   window.junto=0;window.max=0;const um=(f,ms)=>{junto++;max=Math.max(max,junto);setTimeout(()=>{junto--;f()},ms)};
-  window.xajax_obterProdutoFrenteCaixa=(p,cb)=>um(()=>{const x=P.find(y=>y.id==p.id);cb({...x,preco:String(x.preco)})},40);
+  window.xajax_obterProdutoFrenteCaixa=(p,cb)=>um(()=>{const x=P.find(y=>y.id==p.id);cb(x&&{...x,preco:String(x.preco)})},40);
   window.xajax_obterProdutosBuscaAvancada=(t,pg,d,v,s,l,cb)=>um(()=>cb(P.filter(x=>t.toLowerCase().split(' ').every(w=>(x.nome+' '+x.codigo).toLowerCase().includes(w))).slice(pg*100,pg*100+100).map(x=>({...x,preco:String(x.preco)}))),60);
   window.frenteCaixa={getDadosContato:async id=>({body:{data:{id,nome:id==77?'Cliente Novo':'Construtora Modelo',cidade:'Sao Paulo',cpf_cnpj:'11.222.333/0001-81'}}})};
   window.FetchAPI=async({url,settings})=>{const r=await fetch(url,{method:settings.method,body:settings.body&&JSON.stringify(settings.body)});let body=null;try{body=await r.json()}catch(e){}const x={ok:r.ok,status:r.status,body};if(!r.ok)throw x;return x}},P);
@@ -39,8 +39,14 @@ const P=Array.from({length:130},(_,i)=>({id:1000+i,nome:i===5?'<img src=x onerro
  ok('desconto geral do balcão entra na conta',await t('.liq b')==='28,00',await t('.liq b'));ok('atendente aparece',await pg.$eval('#oat',e=>e.selectedOptions[0].text)==='Ana Exemplo');
  await foto('2-orcamento');await a('ant');await pronto();ok('anterior',await pg.inputValue('#ono')==='2104');await a('ult');await pronto();ok('ultimo',await pg.inputValue('#ono')==='2105');
  await a('prim');await pronto();await a('ant');await pronto();ok('antes do primeiro busca mais no Bling',await pg.inputValue('#ono')==='2005',await pg.inputValue('#ono'));
- await a('alteracao');ok('alterar orçamento avisa',/ainda não pode/.test(await av()));
- await pg.click('.aviso button');await a('inclusao');
+ prop[5].params={existeVendaGerada:true};await a('alteracao');await pronto();ok('orçamento que virou venda não abre',/virou venda/.test(await av()));
+ await a('ult');await pronto();Object.assign(prop[105],{garantia:3,params:{versoesProposta:{ultimaVersao:'B'}},observacaoInterna:'nota da loja'});Object.assign(prop[105].itens[0],{valor:'2,90',precoLista:'3,63',desconto:'20,11',total:'23,17',descricaoDetalhada:'rolo'});await a('alteracao');await pronto();
+ ok('desconto do Bling lido uma vez só',await t('.liq b')==='28,00',await t('.liq b'));await foto('9-alterando');
+ await pg.fill('#lp','000005');await pg.press('#lp','Enter');await pg.waitForFunction(()=>document.querySelector('#tela-menus').shadowRoot.querySelector('#lt').value==='16,90');await a('lancar');ok('soma o produto novo',await t('.liq b')==='44,90',await t('.liq b'));
+ modo='4xx';await a('gravar');await pronto();ok('alteração recusada aparece',/Recusado/.test(await av()));modo='some';await a('gravar');await pronto();ok('sem resposta, mas entrou: confirma relendo',await t('#perg h2')==='Orçamento 2105 alterado',await t('#perg h2'));await pg.click('#nao');
+ {const p=puts[1];ok('PUT mantém o que a tela não mostra',puts.length===2&&p.id==='105'&&p.numero==='2105'&&p.ultima_versao==='B'&&p.garantia===3&&p.observacaoInterna==='nota da loja'&&p.itens[0].desconto==='20,11'&&p.itens[0].precoLista==='3,63'&&p.itens[0].descricaoDetalhada==='rolo'&&p.desconto==='1,00'&&p.total==='44,90'&&p.data==='2026-12-29',p)}
+ await a('alteracao');await pronto();prop[105].observacoes='mudou';await a('gravar');await pronto();ok('mudado em outro lugar: não grava por cima',/outro lugar/.test(await av())&&puts.length===2);await a('consulta');await pg.click('#sim');
+ await a('inclusao');
  await pg.fill('#lp','1');await pg.press('#lp','Enter');await pg.waitForSelector('#pq[open]');await pg.press('#pqi','F10');ok('F10 fecha só a janela',!(await pg.$('#pq[open]'))&&await pg.$('#lp'));
  await pg.fill('#lp','000001');await pg.press('#lp','Enter');await pg.waitForFunction(()=>document.querySelector('#tela-menus').shadowRoot.querySelector('#lt').value==='2,90');
  ok('mostra estoque',/Estoque: 50/.test(await t('#est')),await t('#est'));await foto('3-incluindo');
@@ -59,7 +65,7 @@ const P=Array.from({length:130},(_,i)=>({id:1000+i,nome:i===5?'<img src=x onerro
  const c=posts[0];ok('corpo certo',c.total==='285,50'&&c.desconto==='0,00'&&c.itens[0].valor==='2,76'&&c.itens[0].precoLista==='2,90'&&c.itens[0].valorTotal==='276,00'&&c.vendedor.id==='7'&&c.contato.id==='9'&&c.observacoes==='Pagamento combinado: 28 dias\nEntrega em domicílio.\nEntregar cedo',c);
  await pg.click('#sim');await pronto();ok('imprime a folha do Bling',await pg.$('#tm-folha'));
  ok('relido do Bling igual',await t('.liq b')==='285,50'&&await pg.isChecked('[name=ent][value="1"]')&&await pg.inputValue('#ono')==='2106',await t('.liq b'));
- await menu('Produtos','Cadastro de Produtos');ok('produto abre',await pg.inputValue('#q_c')==='000001'&&await pg.inputValue('#q_mb')==='45,000',await pg.inputValue('#q_mb'));await foto('6-produto');
+ await menu('Produtos','Cadastro de Produtos');ok('produto abre',await pg.inputValue('#q_c')==='000001'&&await pg.inputValue('#q_mb')==='45,000',await pg.inputValue('#q_mb'));ok('custo, grupo e estoque reais',await pg.inputValue('#q_cu')==='2,00'&&await pg.inputValue('#q_grupo')==='ABRAÇADEIRAS'&&/^50/.test(await t('td.e')),[await pg.inputValue('#q_grupo'),await t('td.e')]);await foto('6-produto');
  await a('ult');await pronto();ok('último dos 100',await pg.inputValue('#q_c')==='000100');await a('prox');await pronto();ok('próximo traz mais 30',await pg.inputValue('#q_c')==='000101');await a('prim');await pronto();
  await a('alteracao');await pronto();await a('gravar');await pronto();ok('sem mudança não grava',/Nada mudou/.test(await av())&&!patches.length,patches);
  await a('alteracao');await pronto();await pg.fill('#q_mb','50');ok('MB muda a venda',await pg.inputValue('#q_p')==='3,00');await pg.fill('#q_ncm','8544.49.1');await a('gravar');ok('NCM curto não grava',/8 números/.test(await av()));await pg.fill('#q_ncm','85444910');ok('aviso vermelho some ao corrigir',!(await pg.isVisible('#aviso')));await a('gravar');await foto('7-preco');await pg.click('#sim');await pronto();
@@ -72,7 +78,7 @@ const P=Array.from({length:130},(_,i)=>({id:1000+i,nome:i===5?'<img src=x onerro
  await menu('Cadastros','Clientes');await a('procurarcli');await pg.fill('#pqi','constr');await pg.waitForSelector('tr[data-p]');await pg.press('#pqi','Enter');await pg.waitForTimeout(50);await pronto();ok('cliente abre',await pg.inputValue('#k_cid')==='Sao Paulo');await foto('8-cliente');
  await a('inclusao');await pg.fill('#k_nome','Cliente Novo');await pg.fill('#k_doc','11222333000180');await a('gravar');ok('CNPJ errado',/não confere/.test(await av()));await pg.fill('#k_doc','11222333000181');await a('gravar');await pronto();ok('CNPJ já cadastrado',/já está cadastrado/.test(await av())&&posts.length===2);
  await pg.fill('#k_doc','529.982.247-25');await a('gravar');await pronto();ok('cadastra cliente',posts[2]&&posts[2].tipo==='F'&&posts[2].nome==='Cliente Novo',posts[2]);
- await menu('Movimento','Fechar o Caixa');ok('item sem tela avisa',/ainda não tem/.test(await av()));
+ await menu('Cadastros','Fabricantes');ok('item sem tela avisa',/ainda não tem/.test(await av()));
  await menu('Movimento','Orçamento');await a('inclusao');await pg.click('[data-m=Cadastros]');await pg.click('#lista button:has-text("Clientes")');ok('trocar de tela pergunta antes',await pg.$('#perg[open]'));await pg.click('#sim');await pg.waitForTimeout(80);
  await pg.click('#normal');ok('volta ao Bling',!(await pg.$('#tela-menus'))&&await pg.isVisible('#tm-abrir'));await pg.click('#tm-abrir');ok('abre de novo',await pg.isVisible('#menu'));
  ok('uma consulta por vez no Bling',await pg.evaluate(()=>max)===1);
