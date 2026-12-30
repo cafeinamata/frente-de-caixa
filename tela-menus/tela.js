@@ -2,7 +2,7 @@
 // Lê produtos, clientes, vendedores e propostas. Só grava depois do clique em Gravar.
 (function () {
   'use strict';
-  const VERSAO = '1.0.0-beta.2', LIMITE = 15000;
+  const VERSAO = '1.0.0-beta.3', LIMITE = 15000;
 
   // ================= Bling =================
   const LOGIN = 'O Bling pediu login de novo. Recarregue a página.';
@@ -193,22 +193,43 @@
   function paraTela(d) {
     const t = d.tributacao || {}, e = d.estoque || {}, fs = Array.isArray(d.fornecedores) ? d.fornecedores : [], f = fs.find((x) => x.padrao) || fs[0] || {}, z = (v) => { const n = lerNum(v); return Number.isFinite(n) ? n : 0; };
     return { id: String(d.id), n: texto(d.nome), c: texto(d.codigo), gtin: texto(d.gtin), marca: texto(d.marca), un: texto(d.unidade), emb: z(d.itensPorCaixa), p: cent(z(d.preco)), cu: cent(z(f.precoCusto)), ncm: digitos(t.ncm), cest: digitos(t.cest), ori: String(t.origem ?? '0') || '0',
-      pb: z(d.pesoBruto), pl: z(d.pesoLiquido), min: z(e.minimo), max: z(e.maximo), loc: texto(e.localizacao), grupo: conserta(texto(d.categoria && d.categoria.descricao)), e: null, sit: texto(d.situacao) || 'A', fmt: texto(d.formato) || 'S', forn: texto(f.contato && f.contato.nome) };
+      pb: z(d.pesoBruto), pl: z(d.pesoLiquido), min: z(e.minimo), max: z(e.maximo), loc: texto(e.localizacao), grupo: conserta(texto(d.categoria && d.categoria.descricao)), e: null, sit: texto(d.situacao) || 'A', fmt: texto(d.formato) || 'S', forn: texto(f.contato && f.contato.nome), trava: travaProduto(d) };
   }
-  // só o que mudou vai para o Bling: o resto do cadastro não é tocado
+  // campos do cadastro do Bling que mudaram na tela
   function mudancas(novo, velho) {
-    const b = {}, por = (o, k, v) => { o[k] = v; }, dif = (k) => novo[k] !== velho[k];
-    if (dif('n')) por(b, 'nome', novo.n); if (dif('c')) por(b, 'codigo', novo.c); if (dif('gtin')) por(b, 'gtin', novo.gtin); if (dif('marca')) por(b, 'marca', novo.marca); if (dif('un')) por(b, 'unidade', novo.un);
-    if (dif('emb')) por(b, 'itensPorCaixa', novo.emb); if (dif('p')) por(b, 'preco', novo.p / 100); if (dif('pb')) por(b, 'pesoBruto', novo.pb); if (dif('pl')) por(b, 'pesoLiquido', novo.pl); if (dif('sit')) por(b, 'situacao', novo.sit);
-    const t = {}, e = {};
-    if (dif('ncm')) t.ncm = fmtNcm(novo.ncm); if (dif('cest')) t.cest = novo.cest; if (dif('ori')) t.origem = Number(novo.ori);
-    if (dif('min')) e.minimo = novo.min; if (dif('max')) e.maximo = novo.max; if (dif('loc')) e.localizacao = novo.loc;
+    const b = {}, t = {}, e = {}, por = (o, k, n, v) => { if (novo[k] !== velho[k]) o[n] = v === undefined ? novo[k] : v; };
+    por(b, 'n', 'nome'); por(b, 'c', 'codigo'); por(b, 'gtin', 'gtin'); por(b, 'marca', 'marca'); por(b, 'un', 'unidade'); por(b, 'emb', 'itensPorCaixa'); por(b, 'p', 'preco', novo.p / 100); por(b, 'pb', 'pesoBruto'); por(b, 'pl', 'pesoLiquido'); por(b, 'sit', 'situacao');
+    por(t, 'ncm', 'ncm', fmtNcm(novo.ncm)); por(t, 'cest', 'cest'); por(t, 'ori', 'origem', Number(novo.ori));
+    por(e, 'min', 'minimo'); por(e, 'max', 'maximo'); por(e, 'loc', 'localizacao');
     if (Object.keys(t).length) b.tributacao = t; if (Object.keys(e).length) b.estoque = e;
     return b;
   }
+  // A API de dentro do Bling não altera só um campo (30/12): recebe o cadastro inteiro, como o botão Salvar da tela de Produtos (ProductParser.parseToV3).
+  // cru é o que o Bling acabou de devolver; só entra por cima o que mudou.
+  function corpoProduto(cru, mud) {
+    const c = cru || {}, tr = { origem: 0, nFCI: '', ncm: '', cest: '', codListaServicos: '', spedTipoItem: '', codigoItem: '', percentualTributos: 0, valorBaseStRetencao: 0, valorStRetencao: 0, valorICMSSubstituto: 0, codigoExcecaoTipi: '', classeEnquadramentoIpi: '', valorIpiFixo: 0, valorPisFixo: 0, valorCofinsFixo: 0, codigoANP: '', descricaoANP: '', percentualGLP: 0, percentualGasNacional: 0, percentualGasImportado: 0, valorPartida: 0, tipoArmamento: '', descricaoCompletaArmamento: '', dadosAdicionais: '', ...c.tributacao };
+    const lv = c.lojasVirtuais || {}, val = String(c.dataValidade || '').match(/^(\d\d)\/(\d\d)\/(\d{4})$/), pai = c.produtoPai || {};
+    const b = { id: c.id || 0, codigo: '', nome: '', unidade: '', tipo: 'P', situacao: 'A', preco: 0, pesoLiquido: 0, pesoBruto: 0, volumes: 0, itensPorCaixa: 0, gtin: '', gtinEmbalagem: '', tipoProducao: 'P', departamento: '', condicao: 0, marca: '', descricaoComplementar: '', descricaoCurta: '', linkExterno: '', observacoes: '', descricaoEmbalagemDiscreta: '', formato: 'S' };
+    for (const k of Object.keys(b)) if (c[k] != null) b[k] = c[k];
+    Object.assign(b, { dataValidade: val ? val[3] + '-' + val[2] + '-' + val[1] : c.dataValidade || '', freteGratis: !!c.freteGratis, artigoPerigoso: c.artigoPerigoso ? 1 : 0, categoria: { id: (c.categoria && c.categoria.id) || 0 },
+      estoque: { minimo: 0, maximo: 0, crossdocking: 0, localizacao: '', ...c.estoque }, dimensoes: { largura: 0, altura: 0, profundidade: 0, unidadeMedida: 0, ...c.dimensoes }, tributacao: { ...tr, alqValorAproxImpostos: tr.percentualTributos, codigoSeloIPI: tr.codigoSeloIpi || '', grupoProduto: { id: Number(tr.grupoProduto && tr.grupoProduto.id) || 0 } },
+      lojasVirtuais: { idProdutoIntegracao: lv.idProdutoIntegracao || '', sincronizar: lv.sincronizar ? 1 : 0, produtoVariacao: lv.produtoVariacao || '' }, ecommerceCatalog: [], midia: { video: { url: (c.midia && c.midia.video && c.midia.video.url) || '' }, imagens: { interna: [], externa: [] } },
+      linhaProduto: { id: (c.linhaProduto && c.linhaProduto.id) || 0 }, fornecedores: c.fornecedores || [], variacoes: [], actionEstoque: '', tags: [], camposCustomizados: [], nomeVariacao: '', produtoPai: { id: Number(pai.id) || 0, cloneInfo: false }, excluir: false });
+    const { tributacao, estoque, ...resto } = mud; Object.assign(b, resto); Object.assign(b.tributacao, tributacao); Object.assign(b.estoque, estoque); return b;
+  }
+  // o que ainda não foi conferido regravando de verdade não abre para alterar: melhor recusar do que apagar foto ou marca de alguém
+  function travaProduto(d) {
+    const im = (d.midia && d.midia.imagens) || {}, tem = (l) => Array.isArray(l) && l.length > 0;
+    if ((d.formato || 'S') !== 'S' || tem(d.variacoes) || Number(d.produtoPai && d.produtoPai.id)) return 'tem variação ou composição';
+    if (tem(im.interna) || tem(im.externa) || (d.midia && d.midia.video && d.midia.video.url)) return 'tem foto ou vídeo';
+    if (Object.keys(d.tags || {}).some((k) => k !== 'grupos')) return 'tem marcadores'; if (tem(d.camposCustomizados)) return 'tem campos personalizados'; if (tem(d.listasPrecos)) return 'está em lista de preços'; if (tem(d.duns)) return 'tem código de caixa (DUN)';
+    if (Number(d.lojasVirtuais && d.lojasVirtuais.idProdutoIntegracao) || (d.lojasVirtuais && d.lojasVirtuais.sincronizar)) return 'está ligado a uma loja virtual';
+    if (tem(d.fornecedores)) return 'tem fornecedor com custo'; return '';
+  }
   // depois de alterar, confere se o Bling mexeu em algo que não foi pedido
+  const emOrdem = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort((a, b) => (a[0] < b[0] ? -1 : 1))) : x));
   function mexeuEmOutro(antes, depois, corpo) {
-    const l = [], ve = (a, d, c, nome) => { for (const k of Object.keys(a || {})) { if (nome === '' && /^(dataAlteracao|tags)$/.test(k)) continue; const v = c && c[k]; if (v !== undefined && (v === null || typeof v !== 'object')) continue; if (v && a[k] && typeof a[k] === 'object') ve(a[k], (d || {})[k], v, nome + k + '.'); else if (JSON.stringify(a[k]) !== JSON.stringify((d || {})[k])) l.push(nome + k); } };
+    const l = [], ve = (a, d, c, nome) => { for (const k of Object.keys(a || {})) { if (nome === '' && /^(dataAlteracao|tags)$/.test(k)) continue; const v = c && c[k]; if (v !== undefined && (v === null || typeof v !== 'object')) continue; if (v && a[k] && typeof a[k] === 'object') ve(a[k], (d || {})[k], v, nome + k + '.'); else if (emOrdem(a[k]) !== emOrdem((d || {})[k])) l.push(nome + k); } };
     ve(antes, depois, corpo, ''); return l;
   }
   const VAZIO = { id: '', n: '', c: '', gtin: '', marca: '', un: 'PC', emb: 0, p: 0, cu: 0, ncm: '', cest: '', ori: '0', pb: 0, pl: 0, min: 0, max: 0, loc: '', grupo: '', e: null, sit: 'A', fmt: 'S', forn: '' };
@@ -224,10 +245,11 @@
     if (velho) {
       cru = await lerProduto(id); const agora = paraTela(cru); // outra pessoa pode ter mudado o mesmo cadastro
       if (JSON.stringify(mudancas(agora, velho)) !== '{}') throw new Error('Este produto foi mudado no Bling por outra pessoa agora há pouco. Volte para Consulta e abra de novo.');
-      await chamar('PATCH', '/produtos/' + id, corpo);
+      const trava = travaProduto(cru); if (trava) throw new Error('Este produto ' + trava + '. Altere no cadastro do Bling.');
+      try { await chamar('PUT', '/produtos/' + id, corpoProduto(cru, corpo)); } catch (e) { if (e.nada) throw e; throw new Error('O Bling não confirmou. Volte para Consulta e confira o produto antes de tentar de novo.'); }
     } else {
       novo.tentou = true; let r;
-      try { r = await chamar('POST', '/produtos', { tipo: 'P', situacao: 'A', formato: 'S', unidade: novo.un, ...corpo }); } catch (e) { if (e.nada) { delete novo.tentou; throw e; } throw new Error('O Bling não confirmou. Clique em Gravar de novo: antes de gravar, a tela confere se o produto já está lá.'); }
+      try { r = await chamar('POST', '/produtos', corpoProduto(null, { unidade: novo.un, ...corpo })); } catch (e) { if (e.nada) { delete novo.tentou; throw e; } throw new Error('O Bling não confirmou. Clique em Gravar de novo: antes de gravar, a tela confere se o produto já está lá.'); }
       id = String((r && r.data && r.data.id) || (r && r.id) || '');
       if (!Number(id)) { const ja = await mesmoCodigo(novo.c); if (!ja) throw new Error('O Bling não confirmou o cadastro. Procure o produto antes de tentar de novo.'); id = String(ja.id); }
     }
@@ -529,7 +551,7 @@
         modo = a; aba = 0; escolhido = null; buscando++; cur = structuredClone(o); desenha(); $('#lp').focus(); return;
       }
       if (tela !== 'prod') { avisa('Cliente já cadastrado ainda não pode ser alterado por aqui. Use Clientes no Bling.', true); return; }
-      if (L.prod.atual.fmt !== 'S') { avisa('Produto com variação ou composição só pode ser alterado no cadastro do Bling.', true); return; }
+      if (L.prod.atual.trava) { avisa('Este produto ' + L.prod.atual.trava + '. Por enquanto, altere no cadastro do Bling.', true); return; }
       await comEspera('Abrindo para alterar…', mostra); // parte sempre do cadastro de agora
       if (!L.prod.atual || ocupado) return; modo = a; aba = 0; base = { ...L.prod.atual }; cur = { ...base }; desenha(); $('#q_n').focus(); return;
     }
