@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.39
+// @version      4.0.0-beta.40
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -24,7 +24,7 @@
     desconto: { tipo: 'valor', valor: 0 }, // 'pct': valor em % (5 = 5%) | 'valor': centavos
     liberacao: null,        // { retrato, pct, em }: senha do gerente para passar do limite de desconto; só a tela 2 mexe
     pagamento: null,        // { parcelas: [{ forma: { id, nome }, valor (centavos), dias }], recebidoDinheiro (centavos) }
-    proposta: null,         // { validadeDias, observacao, pagamentoTexto }
+    proposta: null,         // { validadeDias, observacao, pagamentoTexto, edita: { id, numero, data, marca } quando muda uma já salva }
     daProposta: null,       // { id, numero, fora: [nomes], extra (centavos) }: venda gerada no histórico de propostas. Os itens dela têm precoProposta
     numero: '',             // número que o Bling devolveu
     gravando: false,        // true enquanto o Bling está sendo escrito
@@ -70,7 +70,9 @@
 
     const guardar = () => { try { sessionStorage.setItem(GUARDA, JSON.stringify({ venda, tela: atual })); } catch (e) { /* sem storage */ } };
     const passos = () => ORDEM[venda.tipo];
-    const rotuloLimpar = () => (venda.tipo === 'orcamento' ? 'Limpar orçamento' : 'Limpar venda');
+    const mudando = () => venda.tipo === 'orcamento' && !!venda.proposta && !!venda.proposta.edita && !raiz.AE.proposta.salva(venda); // orçamento já salvo, aberto para mudar
+    const rotuloLimpar = () => (mudando() ? 'Sair sem salvar' : venda.tipo === 'orcamento' ? 'Limpar orçamento' : 'Limpar venda');
+    const confirmar = () => (mudando() ? 'Sair mesmo?' : 'Limpar mesmo?');
     const oQue = () => (venda.tipo === 'orcamento' ? 'o orçamento' : 'o pedido');
     const app = {
       get venda() { return venda; },
@@ -95,13 +97,13 @@
       caixa.dataset.tipo = venda.tipo;
       cab.replaceChildren(
         el('ol', { class: 'ae-passos' }, lista.map((id, i) => el('li', { 'aria-current': i === n ? 'step' : null, class: i < n ? 'ae-feito' : '' }, el('button', { type: 'button', disabled: ocupado, onclick: () => irAte(id) }, (telas[id] || {}).titulo || id)))),
-        el('div', { class: 'ae-resumo' }, el('span', {}, [venda.vendedor && venda.vendedor.nome, venda.cliente && venda.cliente.nome].filter(Boolean).join(' · ')), el('strong', {}, reais(t.total))));
+        el('div', { class: 'ae-resumo' }, el('span', {}, [venda.tipo === 'orcamento' && venda.proposta && venda.proposta.edita && 'Proposta ' + venda.proposta.edita.numero, venda.vendedor && venda.vendedor.nome, venda.cliente && venda.cliente.nome].filter(Boolean).join(' · ')), el('strong', {}, reais(t.total))));
       const rotulo = tela && tela.rotulo ? tela.rotulo(venda) : 'Continuar';
       const enviado = !!venda.pedido; // sem uso depois do envio: some, mas o lugar fica
       pe.replaceChildren(...[
         el('button', { type: 'button', onclick: () => app.ajuda() }, 'Ajuda (F1)'),
         opcoes.telaNormal && el('button', { type: 'button', onclick: opcoes.telaNormal }, 'Tela normal do Bling'),
-        el('button', { type: 'button', id: 'ae-limpar', class: enviado ? 'ae-some' : '', disabled: ocupado || enviado || !(n > 0 || venda.vendedor || venda.itens.length > 0), onclick: limpar }, limpando ? 'Limpar mesmo?' : rotuloLimpar()),
+        el('button', { type: 'button', id: 'ae-limpar', class: enviado ? 'ae-some' : '', disabled: ocupado || enviado || !(n > 0 || venda.vendedor || venda.itens.length > 0), onclick: limpar }, limpando ? confirmar() : rotuloLimpar()),
         opcoes.selo && el('span', { class: 'ae-selo' }, opcoes.selo),
         el('span', { class: 'ae-espaco' }),
         el('button', { type: 'button', class: 'ae-voltar' + (enviado ? ' ae-some' : ''), disabled: ocupado || enviado || n === 0, onclick: voltar }, 'Voltar'),
@@ -168,14 +170,14 @@
       if (limpando) { if (Date.now() - pediuLimpar > 600) recomecar(); return; } // clique duplo sem querer não apaga
       pediuLimpar = Date.now();
       limpando = setTimeout(() => { limpando = 0; const b = pe.querySelector('#ae-limpar'); if (b) b.textContent = rotuloLimpar(); }, 4000);
-      pe.querySelector('#ae-limpar').textContent = 'Limpar mesmo?';
+      pe.querySelector('#ae-limpar').textContent = confirmar();
     }
     function recomecar() { clearTimeout(limpando); limpando = 0; ocupado = false; venda = novaVenda(); assinatura = ''; travas = {}; irPara('inicio'); }
 
     // venda pronta que veio de uma proposta. Nunca apaga a que está na tela. Devolve '' ou o motivo de não abrir
     raiz.AE.abrirVenda = (nova) => {
       if (ocupado) return 'Espere o Bling responder.';
-      if (venda.itens.length) return 'Há uma venda na tela. Termine ou limpe essa venda antes.';
+      if (venda.itens.length) return venda.tipo === 'orcamento' ? 'Há um orçamento na tela. Termine ou limpe esse orçamento antes.' : 'Há uma venda na tela. Termine ou limpe essa venda antes.';
       clearTimeout(limpando); limpando = 0; travas = {}; assinatura = '';
       venda = Object.assign(novaVenda(), nova, { conferirPrecos: true });
       irPara(nova.vendedor ? 'produtos' : 'inicio');
@@ -1313,6 +1315,7 @@
 
   // o que foi salvo; se a pessoa voltar e mudar algo, a proposta conta como nova e recebe outro número
   const retrato = (v) => { const p = dados(v); return JSON.stringify([v.vendedor, v.cliente, v.itens.map((i) => [i.idProduto, i.qtd, i.preco]), v.desconto, p.validadeDias, p.pagamentoTexto, p.observacao]); };
+  const edita = (v) => dados(v).edita; // proposta já salva, aberta pelo histórico para mudar
   const salva = (v) => Boolean(dados(v).numero) && dados(v).retrato === retrato(v);
 
   /** Número para o wa.me, ou '' se não parecer telefone brasileiro com DDD. */
@@ -1351,10 +1354,10 @@
       return el('label', { class: 'ae-campo' }, rotulo, el(tag, { id: 'tp-' + nome, value: p[nome], autocomplete: 'off', oninput: (e) => { p[nome] = e.target.value; app.mudou(); }, ...resto }));
     };
     return el('section', { class: 'tp-lado' },
-      campo('validadeDias', 'Validade em dias', { inputMode: 'numeric', maxLength: 3 }),
+      campo('validadeDias', p.edita ? 'Validade em dias, contando de ' + p.edita.data : 'Validade em dias', { inputMode: 'numeric', maxLength: 3 }),
       campo('pagamentoTexto', 'Pagamento combinado (opcional)', { maxLength: 120, placeholder: 'Ex.: Pix ou 3x no cartão' }),
       campo('observacao', 'Observação para o cliente (opcional)', { tag: 'textarea', rows: 3, maxLength: 500 }),
-      el('p', { class: 'ae-dica' }, 'Ainda não está salvo. Ao salvar, a tela pergunta se é para imprimir e a proposta vai para o Bling de verdade. Não passa no caixa e não emite nota.'));
+      el('p', { class: 'ae-dica' }, p.edita ? 'As mudanças ainda não foram salvas. Ao salvar, a proposta ' + p.edita.numero + ' muda no Bling, com o mesmo número. Não vira venda e não passa no caixa.' : 'Ainda não está salvo. Ao salvar, a tela pergunta se é para imprimir e a proposta vai para o Bling de verdade. Não passa no caixa e não emite nota.'));
   }
 
   // antes de salvar: a resposta vai marcada na proposta
@@ -1376,8 +1379,8 @@
       try { await bling.imprimirProposta(p); p.impressa = true; app.mudou(); redesenhar(); foco(); voltar(v, app); } catch (e) { app.avisar((e && e.message) || 'Não consegui abrir a impressão. Tente de novo.'); }
     };
     return el('section', { class: 'tp-pronta', id: 'tp-pronta', role: 'status' },
-      el('h2', {}, 'Proposta ' + p.numero + ' salva no Bling'),
-      el('p', {}, (p.impressa ? 'A folha foi para a janela de impressão deste computador.' : p.papel ? 'A folha vai sair na impressora do ' + LUGAR + '.' : 'Salva sem imprimir.') + ' A tela volta ao início sozinha em instantes.'),
+      el('h2', {}, 'Proposta ' + p.numero + (p.edita ? ' mudada' : ' salva') + ' no Bling'),
+      el('p', {}, (p.impressa ? 'A folha foi para a janela de impressão deste computador.' : p.papel ? 'A folha vai sair na impressora do ' + LUGAR + '.' : p.edita ? 'A folha antiga não vale mais. Para imprimir a nova, use o botão abaixo no ' + LUGAR + ', ou abra Propostas lá.' : 'Salva sem imprimir.') + ' A tela volta ao início sozinha em instantes.'),
       p.papel && !p.impressa && el('p', { class: 'ae-dica' }, 'Não saiu? Veja se a tela de Propostas do Bling está aberta no ' + LUGAR + '.'),
       el('div', { class: 'tp-botoes' },
         el('button', { type: 'button', id: 'tp-proximo', class: 'ae-ok', onclick: () => app.avancar() }, 'Próximo cliente'),
@@ -1390,7 +1393,7 @@
   // ---------- encaixe ----------
   AE.tela({
     id: 'proposta', titulo: 'Orçamento',
-    rotulo: (v) => (salva(v) ? 'Próximo cliente' : 'Salvar proposta'),
+    rotulo: (v) => (salva(v) ? 'Próximo cliente' : edita(v) ? 'Salvar mudanças' : 'Salvar proposta'),
     montar(elemento, v, bling, app) {
       onde = elemento; perguntando = false;
       v.proposta = dados(v);
@@ -1410,18 +1413,20 @@
     async concluir(v, bling, app) {
       const p = v.proposta;
       if (salva(v)) return { ok: true, msg: 'Proposta ' + p.numero + ' salva no Bling.' };
+      if (p.edita && !p.numero && p.edita.retrato === retrato(v)) return { ok: false, msg: 'Nada mudou neste orçamento. Mude algo ou clique em "Sair sem salvar".' };
       if (!bling.salvarProposta) return { ok: false, msg: 'Salvar orçamento por aqui ainda não está ligado. Use a tela normal do Bling.' };
       // tentativa sem resposta: a proposta pode já estar no Bling com a escolha de antes, então não pergunta outra vez
       if (p.retrato && !p.tentativa && !perguntando) delete p.papel; // já foi salvo antes e mudou: é outra proposta
+      if (p.edita) p.papel = false; // o Vigia só imprime proposta nova; a mudada sai pelo botão
       if (typeof p.papel !== 'boolean') { perguntando = true; redesenhar(); setTimeout(foco, 0); return { ok: true, ficar: true }; }
       let feito;
-      try { feito = await bling.salvarProposta(v, p.papel); } catch (e) { if (p.tentativa) { perguntando = false; redesenhar(); } else delete p.papel; throw e; }
+      try { feito = p.edita ? await bling.mudarProposta(v) : await bling.salvarProposta(v, p.papel); } catch (e) { if (p.tentativa) { perguntando = false; redesenhar(); } else delete p.papel; throw e; }
       p.numero = feito.numero; p.idBling = feito.id; p.retrato = retrato(v); p.impressa = false; perguntando = false;
       app.mudou(); redesenhar(); setTimeout(foco, 0); voltar(v, app);
       return { ok: true, ficar: true, numero: feito.numero };
     },
   });
-  AE.proposta = { texto, whats, validoAte, voltaMs: 15000 };
+  AE.proposta = { texto, whats, retrato, salva, validoAte, voltaMs: 15000 };
 })();
 
 AE.secao = 'inicio';
@@ -1487,9 +1492,9 @@ AE.ajuda([
   { id: 'orcamento', titulo: 'O cliente só quer saber o preço', alvo: '#ae-avancar', passos: ['Confira os produtos, o total e a validade.', 'Clique em "Salvar proposta".', 'Diga se é para imprimir. A proposta é salva nos dois casos.', 'Orçamento não passa no caixa e não emite nota.'] },
   { id: 'orcamento-mudar', titulo: 'Preciso mudar um produto, a quantidade ou o desconto', passos: ['Clique em "Mudar produtos ou desconto".', 'Arrume e siga em frente até a tela do orçamento.', 'A validade e a observação que você escreveu continuam guardadas.'] },
   { id: 'orcamento-whats', titulo: 'Quero imprimir o orçamento', passos: ['Clique em "Salvar proposta" e depois em "Sim, salvar e imprimir".', 'A folha sai sozinha na impressora do BALCAOFE.', 'Se não sair, veja se a tela de Propostas do Bling está aberta no BALCAOFE.', 'Para imprimir de novo, abra Propostas no alto da tela, em um balcão.'] },
-  { id: 'orcamento-errado', titulo: 'Salvei e vi um erro no orçamento', passos: ['Peça ao responsável para arrumar ou excluir a proposta no Bling.', 'Se for fazer outro, anote o número antigo para ele excluir.'] },
+  { id: 'orcamento-errado', titulo: 'Salvei e vi um erro no orçamento', passos: ['Clique em "Propostas", no alto da tela, e escolha a proposta.', 'Clique em "Mudar orçamento" e arrume o que precisar.', 'Clique em "Salvar mudanças". O número da proposta continua o mesmo.'] },
   { id: 'orcamento-duvida', titulo: 'Não sei se o orçamento foi salvo', passos: ['Abra Vendas > Propostas comerciais no Bling.', 'Procure pelo cliente e pelo valor.', 'Se estiver lá, não salve de novo: limpe o orçamento e siga.', 'Se não estiver, salve de novo.'] },
-  { id: 'orcamento-levou', titulo: 'O cliente resolveu levar agora', passos: ['Se ainda não salvou, clique em "Mudar vendedor ou cliente" e troque de orçamento para venda.', 'Se já salvou, abra a proposta no Bling e gere o pedido de venda por lá.'] },
+  { id: 'orcamento-levou', titulo: 'O cliente resolveu levar agora', passos: ['Se ainda não salvou, clique em "Mudar vendedor ou cliente" e troque de orçamento para venda.', 'Se já salvou, clique em "Propostas", no alto da tela, escolha a proposta e clique em "Gerar venda".'] },
 ]);
 
 AE.secao = '';
@@ -2047,18 +2052,65 @@ AE.secao = '';
   }
   // a marca fica na observação interna, que não vai na folha do cliente. A senha evita que uma cópia da proposta, feita no Bling, saia impressa
   const marcaPapel = () => 'Imprimir no balcão: AE-IMPRIMIR-' + Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join('');
+  function montarProposta(v, idContato, mais) {
+    const p = v.proposta, t = AE.totais(v);
+    const obs = [p.pagamentoTexto.trim() && COMBINADO + p.pagamentoTexto.trim(), p.observacao.trim()].filter(Boolean).join('\n');
+    return { id: '0', data: '', texto: '', condicao: '', total: din(t.total), desconto: din(t.desconto), totalProdutos: din(t.subtotal), observacoes: obs, contatoAc: '', validade: String(p.validadeDias).trim(),
+      introducao: '', prazoEntrega: '', numero: '', numeroManual: '0', totalTexto: '0,00', dataProximoContato: '', observacaoInterna: '', garantia: '', outrasDespesas: '0,00',
+      assinatura_responsavel: 'Departamento de vendas', assinatura_saudacao: 'Atenciosamente,', exibe_cond_gerais: 'N', idListaPreco: '0', modelo: 'O', nome_modelo: '', tipo_cond_comerc: 'N', tipo_orcamento: 'T',
+      totalICMS: '0,00', totalIPI: '0,00', txt_cond_comerc: '', versao: 'A', ultima_versao: '', contato: { id: String(idContato), nome: v.cliente.nome }, loja: { id: '0', unidadeNegocio: { id: '0' } }, vendedor: { id: String(v.vendedor.id) },
+      itens: v.itens.map((i) => ({ produto: { id: String(i.idProduto), codigo: i.codigo, descricao: i.nome }, unidade: i.unidade, quantidade: br(i.qtd, 4), desconto: '0,00', valor: din(i.preco), valorTotal: din(AE.linha(i)), descricaoDetalhada: '', precoLista: din(i.preco), aliquotaIPI: '0,00' })),
+      parcelas: [], transporte: { contato: { id: 0, nome: '' }, freteModalidade: 0, frete: 0, quantidadeVolumes: 0, pesoBruto: 0, prazoEntrega: 0, etiqueta: '', volumes: [] }, anexos: { anexos: [] }, ...mais };
+  }
+  // ---------- mudar uma proposta já salva: mesma proposta, mesmo número ----------
+  const COMBINADO = 'Pagamento combinado: ';
+  const lerCru = async (id) => (await chamar('GET', '/' + encodeURIComponent(id))).data;
+  // Com desconto no produto, o Bling devolve `valor` já com o desconto e `total` com ele aplicado outra vez (visto em propostas reais em 30/12).
+  // Quando quantidade x valor fecha com o total dos produtos, é essa a conta certa.
+  function totaisDosItens(d) {
+    const l = (d.itens || []).map((i) => Math.round(Number((num(i.quantidade) * num(i.valor) * 100).toPrecision(12))));
+    const certo = d.totalProdutos != null && Math.abs(l.reduce((s, x) => s + x, 0) - cem(d.totalProdutos)) <= l.length;
+    return (d.itens || []).map((i, k) => (certo ? (l[k] / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : texto(i.total)));
+  }
+  const limpa = (d, totais = totaisDosItens(d)) => ({ data: texto(d.data), cliente: texto(d.contato && d.contato.nome), vendedor: texto(d.nomeVendedor), validade: texto(d.validade), total: texto(d.total), desconto: texto(d.desconto), observacoes: texto(d.observacoes),
+    idCliente: Number(d.contato && d.contato.id) || 0, documento: texto(d.contato && d.contato.cnpj), telefone: texto(d.contato && d.contato.fone), idVendedor: Number(d.vendedor && d.vendedor.id) || 0, parcelas: (d.parcelas || []).length, virou: !!(d.params && d.params.existeVendaGerada),
+    // o que esta tela não sabe regravar
+    extras: Number(d.idAnexo) > 0 ? 'anexo' : d.transporte && (Number(d.transporte.contato && d.transporte.contato.id) > 0 || (d.transporte.volumes || []).length || cem(d.transporte.frete || 0) > 0) ? 'dados de transporte' : '',
+    itens: (d.itens || []).map((i, k) => ({ idProduto: Number(i.produto && i.produto.id) || 0, nome: texto(i.produto && i.produto.descricao), codigo: texto(i.codigo), unidade: texto(i.unidade), qtd: texto(i.quantidade), valor: texto(i.valor), total: totais[k] })) });
+  const cem = (t) => Math.round(Number(String(t).replace(/\./g, '').replace(',', '.')) * 100), num = (t) => Number(String(t).replace(/\./g, '').replace(',', '.'));
+  // tudo o que esta tela muda; se está diferente de quando abriu, alguém mexeu em outro lugar
+  const marcaDe = (d) => JSON.stringify([d.idCliente, d.idVendedor, d.validade, d.total, d.desconto, d.observacoes, d.itens.map((i) => [i.idProduto, i.qtd, i.valor, i.total])]);
+  const bate = (d, v) => cem(d.total) === AE.totais(v).total && d.idVendedor === Number(v.vendedor.id) && d.itens.length === v.itens.length && d.itens.every((i, k) => i.idProduto === Number(v.itens[k].idProduto) && num(i.qtd) === v.itens[k].qtd && cem(i.valor) === v.itens[k].preco);
+  async function mudarProposta(v) {
+    const p = v.proposta, e = p.edita, cru = await lerCru(e.id), antes = limpa(cru), feito = { id: e.id, numero: e.numero };
+    if (marcaDe(antes) !== e.marca) {
+      if (e.tentou && bate(antes, v)) { e.marca = marcaDe(antes); return feito; } // a tentativa sem resposta tinha entrado
+      throw new Error('A proposta ' + e.numero + ' foi mudada em outro lugar depois que você abriu. Clique em "Sair sem salvar" e abra de novo.');
+    }
+    const avulso = v.cliente.tipo === 'consumidor', mesmo = avulso && antes.cliente.toLowerCase() === 'consumidor final';
+    if (antes.virou) throw new Error('A proposta ' + e.numero + ' já virou venda no Bling e não muda mais.');
+    const corpo = montarProposta(v, mesmo ? antes.idCliente : avulso ? await consumidor() : v.cliente.id, { id: String(e.id), numero: String(cru.numero), data: antes.data, ultima_versao: (cru.params && cru.params.versoesProposta && cru.params.versoesProposta.ultimaVersao) || '' });
+    // o que esta tela não mostra continua como estava
+    ['texto', 'condicao', 'contatoAc', 'introducao', 'prazoEntrega', 'dataProximoContato', 'garantia', 'assinatura_responsavel', 'assinatura_saudacao', 'exibe_cond_gerais', 'idListaPreco', 'modelo', 'nome_modelo', 'tipo_cond_comerc', 'tipo_orcamento', 'txt_cond_comerc', 'versao', 'loja', 'situacao', 'observacaoInterna'].forEach((c) => { if (cru[c] != null) corpo[c] = cru[c]; });
+    const velhos = [...(cru.itens || [])];
+    corpo.itens.forEach((i) => {
+      const k = velhos.findIndex((x) => x.produto && String(x.produto.id) === i.produto.id); if (k < 0) return;
+      const [x] = velhos.splice(k, 1); if (x.descricaoDetalhada) i.descricaoDetalhada = x.descricaoDetalhada;
+      if (cem(x.valor) === cem(i.valor)) { if (x.desconto) i.desconto = x.desconto; if (x.precoLista) i.precoLista = x.precoLista; } // mesmo preço: o desconto mostrado na folha continua
+    });
+    e.tentou = true;
+    try { await chamar('PUT', '/' + e.id, corpo); } catch (x) { if (x.nada) { delete e.tentou; throw x; } }
+    let d; try { d = limpa(await lerCru(e.id)); } catch (x) { d = null; }
+    if (!d || !bate(d, v)) throw new Error('O Bling não confirmou a mudança. Clique em "Salvar mudanças" de novo: antes de gravar, a tela confere como a proposta está lá.');
+    e.marca = marcaDe(d); delete e.tentou;
+    return feito;
+  }
   async function salvarProposta(v, papel) {
     const p = v.proposta, t = AE.totais(v), idContato = v.cliente.tipo === 'consumidor' ? await consumidor() : v.cliente.id;
     if (p.tentativa) { const a = await achada(p, idContato, t.total); if (a) { delete p.tentativa; return { id: a.id, numero: String(a.numeroProposta).trim() }; } }
     const numero = Number((await chamar('GET', '/obter-sequencia')).data), hoje = new Date().toLocaleDateString('pt-BR');
     if (!(numero > 0)) throw new Error('O Bling não informou o número da proposta. Tente de novo.');
-    const obs = [p.pagamentoTexto.trim() && 'Pagamento combinado: ' + p.pagamentoTexto.trim(), p.observacao.trim()].filter(Boolean).join('\n');
-    const corpo = { id: '0', data: hoje, texto: '', condicao: '', total: din(t.total), desconto: din(t.desconto), totalProdutos: din(t.subtotal), observacoes: obs, contatoAc: '', validade: String(p.validadeDias).trim(),
-      introducao: '', prazoEntrega: '', numero: String(numero), numeroManual: '0', totalTexto: '0,00', dataProximoContato: '', observacaoInterna: papel ? marcaPapel() : '', garantia: '', outrasDespesas: '0,00',
-      assinatura_responsavel: 'Departamento de vendas', assinatura_saudacao: 'Atenciosamente,', exibe_cond_gerais: 'N', idListaPreco: '0', modelo: 'O', nome_modelo: '', tipo_cond_comerc: 'N', tipo_orcamento: 'T',
-      totalICMS: '0,00', totalIPI: '0,00', txt_cond_comerc: '', versao: 'A', ultima_versao: '', contato: { id: String(idContato), nome: v.cliente.nome }, loja: { id: '0', unidadeNegocio: { id: '0' } }, vendedor: { id: String(v.vendedor.id) },
-      itens: v.itens.map((i) => ({ produto: { id: String(i.idProduto), codigo: i.codigo, descricao: i.nome }, unidade: i.unidade, quantidade: br(i.qtd, 4), desconto: '0,00', valor: din(i.preco), valorTotal: din(AE.linha(i)), descricaoDetalhada: '', precoLista: din(i.preco), aliquotaIPI: '0,00' })),
-      parcelas: [], transporte: { contato: { id: 0, nome: '' }, freteModalidade: 0, frete: 0, quantidadeVolumes: 0, pesoBruto: 0, prazoEntrega: 0, etiqueta: '', volumes: [] }, anexos: { anexos: [] } };
+    const corpo = montarProposta(v, idContato, { numero: String(numero), data: hoje, observacaoInterna: papel ? marcaPapel() : '' });
     p.tentativa = numero;
     let r;
     try { r = await chamar('POST', '', corpo); } catch (e) { if (e.nada) { delete p.tentativa; throw e; } throw new Error('O Bling não confirmou. Clique em Salvar de novo: antes de gravar, a tela confere se a proposta já está lá.'); }
@@ -2355,14 +2407,9 @@ AE.secao = '';
     // devolve logo os nomes; preço e estoque chegam em completar(), um produto por vez (o Bling não responde vários juntos)
     buscarProdutos: async (t) => (await procurar('produtos', t, { apenasVenda: 'S' })).map(produto),
     buscarMais, produtoPorId: (x) => produto(x),
-    cadastrarCliente, salvarProposta, imprimirProposta, imprimirNoCaixa, temRecado: () => !!RECADO,
+    cadastrarCliente, salvarProposta, mudarProposta, imprimirProposta, imprimirNoCaixa, temRecado: () => !!RECADO,
     listarPropostas: async (pagina) => ((await chamar('GET', '/list?pagina=' + pagina + '&limite=100')).data || []).map((x) => ({ ...x, nome: texto(x.nome) })),
-    lerProposta: async (id) => {
-      const d = (await chamar('GET', '/' + encodeURIComponent(id))).data;
-      return { data: texto(d.data), cliente: texto(d.contato && d.contato.nome), vendedor: texto(d.nomeVendedor), validade: texto(d.validade), total: texto(d.total), desconto: texto(d.desconto), observacoes: texto(d.observacoes),
-        idCliente: Number(d.contato && d.contato.id) || 0, documento: texto(d.contato && d.contato.cnpj), telefone: texto(d.contato && d.contato.fone), idVendedor: Number(d.vendedor && d.vendedor.id) || 0,
-        itens: (d.itens || []).map((i) => ({ idProduto: Number(i.produto && i.produto.id) || 0, nome: texto(i.produto && i.produto.descricao), codigo: texto(i.codigo), unidade: texto(i.unidade), qtd: texto(i.quantidade), valor: texto(i.valor), total: texto(i.total) })) };
-    },
+    lerProposta: async (id) => { const d = limpa(await lerCru(id)); return { ...d, marca: marcaDe(d) }; },
     pedidoDaProposta: (id) => (vendidas().find((x) => x[0] === String(id)) || [])[1] || '',
     formasPagamento: async () => Object.values(window.formasPagamento || {}).filter((f) => f && String(f.situacao) === '1' && String(f.oculta) !== '1').map((f) => ({ id: String(f.id), nome: texto(f.descricao) })),
   });
@@ -2589,7 +2636,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
     const v = modo === 'vendas';
     escolhida = n; clearTimeout(tNota); marcar(); dizer('');
     ref.noCaixa.hidden = !v || !AE.bling.temRecado() || AE.noCaixa(); ref.noCaixa.disabled = true;
-    lida = null; certeza = false; ref.gerar.hidden = v; ref.gerar.disabled = true; ref.gerar.textContent = 'Gerar venda'; ref.imprimir.className = v ? 'forte' : 'caixa';
+    lida = null; certeza = false; ref.gerar.hidden = v; ref.gerar.disabled = true; ref.mudar.hidden = v; ref.mudar.disabled = true; ref.gerar.textContent = 'Gerar venda'; ref.imprimir.className = v ? 'forte' : 'caixa';
     ref.imprimir.disabled = true; ref.imprimir.textContent = v ? 'Imprimir de novo' : 'Imprimir proposta';
     ref.titulo.textContent = n ? (v ? 'Nota ' : 'Proposta ') + n.numero : v ? 'Cupom' : 'Proposta';
     ref.papel.replaceChildren(recado(n ? 'Abrindo…' : v ? 'Clique em uma venda para ver o cupom.' : 'Clique em uma proposta para ver os produtos.'));
@@ -2621,7 +2668,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
       d.itens.map((i) => el('div', { class: 'item' }, el('span', {}, i.nome), el('b', {}, 'R$ ' + i.total), el('small', {}, i.qtd.replace(/,00$/, '') + ' ' + i.unidade + ' × R$ ' + i.valor + (i.codigo ? ' · ' + i.codigo : '')))),
       nro(d.desconto) > 0 && el('div', { class: 'item' }, el('span', {}, 'Desconto'), el('b', {}, '− R$ ' + d.desconto)),
       el('div', { class: 'soma' }, el('span', {}, 'Total'), el('span', {}, 'R$ ' + d.total)), d.observacoes && el('p', {}, el('br'), el('b', {}, 'Observações: '), d.observacoes)));
-    lida = d; ref.gerar.disabled = !d.itens.length;
+    lida = d; ref.gerar.disabled = ref.mudar.disabled = !d.itens.length;
     if (AE.noCaixa()) dizer('O computador do caixa não imprime proposta.', 'atencao'); else ref.imprimir.disabled = false;
   }
   // ---------- gerar a venda ----------
@@ -2653,6 +2700,20 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
     }
     const v = vendaDe(n, lida);
     if (!v.itens.length) { dizer('Nenhum produto desta proposta tem cadastro no Bling.', 'erro'); return; }
+    const m = AE.abrirVenda(v); if (m) { dizer(m, 'erro'); return; }
+    volta = null; fechar(); const b = document.querySelector(v.vendedor ? '#t2-busca' : '#t1-busca-vendedor'); if (b) b.focus();
+  }
+  // abre o orçamento para mudar e salvar na mesma proposta. O que a tela não sabe guardar fica para o Bling, para não se perder
+  function mudar() {
+    const n = escolhida; if (imprimindo || !n || !lida) return;
+    const ja = AE.bling.pedidoDaProposta(n.id), v = vendaDe(n, lida), o = v.daProposta;
+    if (n.virou || lida.virou || ja) { dizer('Esta proposta já virou ' + (ja ? 'o pedido ' + ja : 'venda') + ' e não muda mais. Faça um orçamento novo.', 'atencao'); return; }
+    const falta = lida.extras || (o.fora.length ? 'produto sem cadastro (' + o.fora.join('; ') + ')' : o.extra > 0 ? 'frete ou outra despesa' : lida.parcelas ? 'parcelas' : '');
+    if (falta) { dizer('Esta proposta tem ' + falta + '. Para não perder isso, mude pela tela do Bling.', 'atencao'); return; }
+    const linhasObs = lida.observacoes.split('\n'), comb = /^Pagamento combinado: (.*)$/.exec(linhasObs[0]);
+    v.tipo = 'orcamento';
+    v.proposta = { validadeDias: lida.validade || '7', pagamentoTexto: comb ? comb[1].trim() : '', observacao: (comb ? linhasObs.slice(1).join('\n') : lida.observacoes).trim(), edita: { id: n.id, numero: n.numero, data: lida.data, marca: lida.marca } };
+    v.proposta.edita.retrato = AE.proposta.retrato(v);
     const m = AE.abrirVenda(v); if (m) { dizer(m, 'erro'); return; }
     volta = null; fechar(); const b = document.querySelector(v.vendedor ? '#t2-busca' : '#t1-busca-vendedor'); if (b) b.focus();
   }
@@ -2706,12 +2767,13 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
     ref.titulo = el('h3'); ref.papel = el('div', { class: 'papel' }); ref.diz = el('p', { class: 'diz', role: 'status' });
     ref.imprimir = el('button', { type: 'button', class: 'forte', disabled: true, onclick: (e) => { if (e.detail < 2) imprimir(); } });
     ref.gerar = el('button', { type: 'button', class: 'forte', id: 'gerar', hidden: true, disabled: true, onclick: (e) => { if (e.detail < 2) gerar(); } }, 'Gerar venda');
+    ref.mudar = el('button', { type: 'button', class: 'caixa', id: 'mudar', hidden: true, disabled: true, onclick: (e) => { if (e.detail < 2) mudar(); } }, 'Mudar orçamento');
     ref.noCaixa = el('button', { type: 'button', class: 'caixa', hidden: true, disabled: true, onclick: (e) => { if (e.detail < 2) mandarAoCaixa(); } }, 'Imprimir no caixa');
     painel = el('section', { class: 'painel', hidden: true, role: 'dialog', 'aria-label': 'Histórico' },
       el('header', {}, ref.nome, el('button', { type: 'button', class: 'x', onclick: fechar }, 'Fechar (Esc)')),
       el('div', { class: 'filtro' }, ref.dias, ref.data, ref.busca, ref.conta, el('button', { type: 'button', onclick: trocar(() => {}) }, 'Atualizar')),
       el('div', { class: 'esq' }, ref.corpo, ref.abertos),
-      el('div', { class: 'dir' }, ref.titulo, ref.papel, ref.diz, ref.gerar, ref.noCaixa, ref.imprimir));
+      el('div', { class: 'dir' }, ref.titulo, ref.papel, ref.diz, ref.gerar, ref.mudar, ref.noCaixa, ref.imprimir));
     ref.balao = el('p', { class: 'balao', role: 'status', hidden: true, onclick: () => { ref.balao.hidden = true; } });
     raiz.append(css, ref.balao, el('div', { class: 'abas' }, ref.abas), el('div', { class: 'fundo', hidden: true, onclick: fechar }), painel);
     casa.addEventListener('keydown', tecla);
@@ -2750,7 +2812,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.39', el = AE.el;
+  const VERSAO = '4.0.0-beta.40', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
