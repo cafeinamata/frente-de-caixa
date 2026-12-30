@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.34
+// @version      4.0.0-beta.35
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -1049,9 +1049,9 @@
       if (p.nota === 'ncm') { if (app.venda === venda) app.mudou(); redesenhar(); return; }
       p.recado = ''; await gerar();
     }
-    const titulo = { '': 'Pedido ' + p.numero + ' enviado para o caixa', gerando: 'Gerando a NFC-e…', ncm: 'Falta o NCM para gerar a NFC-e', pronta: 'NFC-e autorizada', existe: 'O pedido já tem NFC-e', erro: 'A NFC-e não saiu', duvida: 'Não sei se a NFC-e saiu' }[p.nota];
+    const titulo = { '': 'Pedido ' + p.numero + ' enviado para o caixa', gerando: 'Gerando a NFC-e…', ncm: 'Produto sem NCM', pronta: 'NFC-e autorizada', existe: 'O pedido já tem NFC-e', erro: 'A NFC-e não saiu', duvida: 'Não sei se a NFC-e saiu' }[p.nota];
     const texto = { '': 'Quer gerar a NFC-e agora? Ao gerar, a venda é finalizada no Bling e a nota sai na impressora do caixa.', gerando: 'Não feche a página.',
-      ncm: 'Sem o NCM a nota é recusada. Confira o número abaixo: ele fica gravado no cadastro do produto e vale para as próximas vendas. A venda ainda não foi finalizada.',
+      ncm: 'Já deixei um NCM preenchido. Clique no botão para gravar no cadastro do produto, fechar a venda e gerar a nota. Se souber o número certo, troque antes.',
       pronta: (p.obs ? '' : 'O caixa imprime a nota do pedido ' + p.numero + ' sozinho. ') + 'Falta só receber do cliente.',
       existe: 'Não gerei outra. Veja com o caixa se ela foi autorizada e impressa.',
       erro: motivo + (p.finalizado ? ' A venda já foi finalizada: veja a nota em Vendas > NFC-e antes de tentar de novo.' : ' O pedido ' + p.numero + ' continua em aberto na lista do caixa.'),
@@ -1065,7 +1065,7 @@
         el('input', { type: 'text', id: 't3-ncm-' + i, inputMode: 'numeric', maxLength: 10, placeholder: '0000.00.00', autocomplete: 'off', value: f.ncm ? f.ncm.replace(/\D/g, '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3') : '', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); corrigir(); } } }),
         el('span', {}, f.de || 'Não achei produto parecido com NCM. Digite os 8 números.')))),
       el('p', {}, 'Total: ', el('strong', {}, total), ' · ' + formas),
-      !['gerando', 'pronta', 'existe'].includes(p.nota) && el('div', { class: 'tp-botoes' }, tentar && botao({ '': 'Gerar NFC-e', ncm: 'Gravar o NCM e gerar NFC-e', erro: 'Tentar de novo', duvida: 'Conferir' }[p.nota], p.nota === 'ncm' ? corrigir : gerar, true), (!p.nota || p.nota === 'ncm') && botao('Não, o caixa resolve', () => app.avancar())))), tabela(venda)));
+      !['gerando', 'pronta', 'existe'].includes(p.nota) && el('div', { class: 'tp-botoes' }, tentar && botao({ '': 'Gerar NFC-e', ncm: 'Usar este NCM e gerar NFC-e', erro: 'Tentar de novo', duvida: 'Conferir' }[p.nota], p.nota === 'ncm' ? corrigir : gerar, true), (!p.nota || p.nota === 'ncm') && botao('Não, o caixa resolve', () => app.avancar())))), tabela(venda)));
     AE.notaEm = Date.now(); // logo depois de aparecer, um Enter a mais não gera nota
     setTimeout(() => { const b = raiz.querySelector('#t3-nota .ae-ok'); if (b) b.focus(); }, 0);
   }
@@ -2139,18 +2139,20 @@ AE.secao = '';
   const PRODUTOS = RAIZ + '/produtos';
   const lerProduto = async (id) => (await chamar('GET', '/' + id, null, PRODUTOS)).data || {};
   const ncmDe = (d) => { const n = String((d.tributacao && d.tributacao.ncm) || '').replace(/\D/g, ''); return n.length === 8 && Number(n) ? n : ''; };
+  // reserva para o produto sem NCM e sem parecido, para a nota sair (pedido de Alisson, 30/12). Código geral de material elétrico, já aceito pela SEFAZ em nota da loja.
+  const NCM_PADRAO = { ncm: '85369090', de: 'NCM padrão, para a nota sair. Não achei produto parecido: confira depois no cadastro.' };
   // sugere o NCM mais comum entre os produtos que começam com as mesmas palavras
   async function sugerirNcm(id, nome) {
     const palavras = nome.split(/\s+/).filter(Boolean);
     for (const q of [3, 2]) { // uma palavra só engana: "LAMP" traz interruptor e parafuso
       if (palavras.length < q) continue;
-      let l; try { l = await procurar('produtos', palavras.slice(0, q).join(' '), { apenasVenda: 'S' }); } catch (e) { return {}; }
+      let l; try { l = await procurar('produtos', palavras.slice(0, q).join(' '), { apenasVenda: 'S' }); } catch (e) { return NCM_PADRAO; }
       const ns = (await Promise.all(l.filter((x) => String(x.id) !== String(id)).slice(0, 8).map((x) => lerProduto(x.id).then(ncmDe, () => '')))).filter(Boolean);
       if (!ns.length) continue;
       const conta = (n) => ns.filter((x) => x === n).length, ncm = ns.reduce((a, b) => (conta(b) > conta(a) ? b : a));
       return { ncm, de: 'Sugestão: usado em ' + conta(ncm) + ' de ' + ns.length + ' produtos parecidos.' };
     }
-    return {};
+    return NCM_PADRAO;
   }
   async function semNcm(itens) {
     const l = [];
@@ -2682,7 +2684,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.34', el = AE.el;
+  const VERSAO = '4.0.0-beta.35', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
