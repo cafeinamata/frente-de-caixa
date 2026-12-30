@@ -44,6 +44,7 @@ Telas novas do balcão, em fase de teste, mas **valendo de verdade**.
 ## O que mudou no beta 41
 - O gerente pode mudar o preço de cada produto: "Mudar preço", embaixo do nome, com a senha do gerente (a mesma do desconto, guardada só naquele computador). Digitou uma vez, vale até o próximo cliente.
 - O preço novo vale só naquela venda ou naquele orçamento. O cadastro do produto no Bling não muda.
+- "Mudar orçamento" aceita a validade que a proposta já tinha, mesmo 0 (antes travava em "A validade precisa ser de 1 a 365 dias").
 - "Usar este NCM e gerar NFC-e" passou a gravar como a tela de Produtos do Bling grava (o jeito antigo não existe dentro do Bling). Produto com foto, fornecedor, marcador, variação ou loja virtual é recusado, para não apagar nada: nele, o NCM é preenchido no cadastro.
 
 ## O que mudou no beta 40

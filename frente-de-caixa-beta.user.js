@@ -1345,7 +1345,10 @@
 
   const dois = (n) => String(n).padStart(2, '0');
   const dataBR = (d) => dois(d.getDate()) + '/' + dois(d.getMonth() + 1) + '/' + d.getFullYear();
-  function validoAte(v, hoje = new Date()) { return dataBR(new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + Number(dados(v).validadeDias))); }
+  function validoAte(v, hoje = new Date()) {
+    const e = dados(v).edita, d = e && String(e.data).match(/^(\d\d)\/(\d\d)\/(\d{4})$/); if (d) hoje = new Date(+d[3], d[2] - 1, +d[1]); // proposta mudada conta da data dela
+    return dataBR(new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + Number(dados(v).validadeDias)));
+  }
   const qtd = (n) => String(n).replace('.', ',');
 
   // ---------- WhatsApp ----------
@@ -1356,7 +1359,7 @@
     v.itens.forEach((i) => l.push('• ' + qtd(i.qtd) + ' ' + i.unidade + ' ' + i.nome + ' – ' + reais(AE.linha(i))));
     l.push('');
     if (t.desconto) l.push('Produtos: ' + reais(t.subtotal), 'Desconto: ' + reais(t.desconto));
-    l.push('*Total: ' + reais(t.total) + '*', 'Válido até ' + validoAte(v));
+    l.push('*Total: ' + reais(t.total) + '*', ...(Number(dados(v).validadeDias) ? ['Válido até ' + validoAte(v)] : []));
     if (p.pagamentoTexto.trim()) l.push('Pagamento: ' + p.pagamentoTexto.trim());
     if (p.observacao.trim()) l.push(p.observacao.trim());
     return l.join('\n');
@@ -1454,7 +1457,8 @@
     },
     validar(v) {
       const d = String(dados(v).validadeDias).trim();
-      if (!/^\d+$/.test(d) || +d < 1 || +d > 365) return [{ msg: 'A validade precisa ser de 1 a 365 dias.', foco: '#tp-validadeDias', ajuda: 'orcamento' }];
+      const e = dados(v).edita, igual = !!e && d === String(e.validade); // validade que já estava na proposta (muitas têm 0) fica como está
+      if (!igual && (!/^\d+$/.test(d) || +d < 1 || +d > 365)) return [{ msg: 'A validade precisa ser de 1 a 365 dias.', foco: '#tp-validadeDias', ajuda: 'orcamento' }];
       if (v.itens.some((i) => !(i.preco > 0) || !(i.qtd > 0)) || AE.totais(v).total <= 0) return [{ msg: 'Há produto sem preço ou sem quantidade, ou o desconto zerou o total. Arrume em Produtos.', ajuda: 'orcamento-mudar' }];
       return [];
     },
@@ -2791,7 +2795,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
     if (falta) { dizer('Esta proposta tem ' + falta + '. Para não perder isso, mude pela tela do Bling.', 'atencao'); return; }
     const linhasObs = lida.observacoes.split('\n'), comb = /^Pagamento combinado: (.*)$/.exec(linhasObs[0]);
     v.tipo = 'orcamento';
-    v.proposta = { validadeDias: lida.validade || '7', pagamentoTexto: comb ? comb[1].trim() : '', observacao: (comb ? linhasObs.slice(1).join('\n') : lida.observacoes).trim(), edita: { id: n.id, numero: n.numero, data: lida.data, marca: lida.marca } };
+    v.proposta = { validadeDias: lida.validade || '7', pagamentoTexto: comb ? comb[1].trim() : '', observacao: (comb ? linhasObs.slice(1).join('\n') : lida.observacoes).trim(), edita: { id: n.id, numero: n.numero, data: lida.data, marca: lida.marca, validade: lida.validade || '7' } };
     v.proposta.edita.retrato = AE.proposta.retrato(v);
     const m = AE.abrirVenda(v); if (m) { dizer(m, 'erro'); return; }
     volta = null; fechar(); const b = document.querySelector(v.vendedor ? '#t2-busca' : '#t1-busca-vendedor'); if (b) b.focus();
