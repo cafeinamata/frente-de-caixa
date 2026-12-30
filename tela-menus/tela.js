@@ -1,0 +1,579 @@
+// Tela com menus no alto, ligada de verdade ao Bling. Roda dentro de pdv.php, ao lado do script 3.0.3, e não mexe nele.
+// Lê produtos, clientes, vendedores e propostas. Só grava depois do clique em Gravar.
+(function () {
+  'use strict';
+  const VERSAO = '1.0.0-beta.1', LIMITE = 15000;
+
+  // ================= Bling =================
+  const LOGIN = 'O Bling pediu login de novo. Recarregue a página.';
+  // eslint-disable-next-line no-undef
+  const loja = () => (typeof store !== 'undefined' ? store : window.store);
+  const cfg = () => loja().getConfigs();
+  // o Bling manda alguns nomes com &amp; e parecidos
+  const texto = (s) => { const t = String(s == null ? '' : s).trim(); return /&[#\w]+;/.test(t) ? new DOMParser().parseFromString(t.replace(/</g, '&lt;'), 'text/html').documentElement.textContent : t; };
+  // número como o Bling manda: 61.2, "61.20", "1.234,56"; NaN se não der para ler
+  const lerNum = (s) => { if (typeof s === 'number') return s; let t = String(s ?? '').replace(/[R$\s%]/g, ''); if (!t) return NaN; if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); return /^-?\d*\.?\d+$/.test(t) ? Number(t) : NaN; };
+  // número como a pessoa digita: ponto com 3 casas é milhar ("1.500"), senão é decimal ("1.5")
+  const num = (s) => { const t = String(s ?? '').trim(); return !t.includes(',') && /^\d{1,3}(\.\d{3})+$/.test(t) ? Number(t.replace(/\./g, '')) : lerNum(t); };
+  const cent = (v) => Math.round(Number((v * 100).toPrecision(12)));
+  const prazo = (p, ms = LIMITE) => { let t; return Promise.race([p, new Promise((_, erro) => { t = setTimeout(() => erro(new Error('O Bling não respondeu.')), ms); })]).finally(() => clearTimeout(t)); };
+
+  async function procurar(servico, termo, extra) {
+    let x; try { x = await prazo(fetch('/services/' + servico + '.lookup.php?' + new URLSearchParams({ ...extra, term: termo }), { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })); } catch (e) { throw new Error('O Bling não respondeu.'); }
+    if (!x.ok) throw new Error('O Bling não respondeu.');
+    let l; try { l = JSON.parse(await x.text()); } catch (e) { throw new Error(LOGIN); }
+    if (!Array.isArray(l)) throw new Error(LOGIN);
+    return l.filter((i) => i && Number(i.id) > 0);
+  }
+  const RAIZ = (/^\/[ab]\//.test(location.pathname) ? location.pathname.slice(0, 2) : '') + '/Api/v3';
+  // nada: true quando o Bling recusou e com certeza nada foi gravado
+  const chamar = (method, caminho, body) => prazo(new Promise((ok, erro) => {
+    // eslint-disable-next-line no-undef
+    if (typeof FetchAPI !== 'function') { erro(Object.assign(new Error('O Bling mudou e não deixou usar por aqui. Use a tela normal do Bling.'), { nada: true })); return; }
+    // eslint-disable-next-line no-undef
+    FetchAPI({ url: RAIZ + caminho, settings: body ? { method, body } : { method } }).then((x) => ok(x.body), (x) => {
+      const c = (x && x.body && (x.body.error || x.body)) || {}, f = c.fields, l = f ? (Array.isArray(f) ? f : Object.values(f)).map((i) => texto(i && (i.msg || i.message || i))).filter(Boolean) : [], st = Number(x && x.status) || 0;
+      erro(Object.assign(new Error(st === 401 ? LOGIN : l[0] || texto(c.description || c.message) || 'O Bling não respondeu.'), { nada: st >= 400 && st < 500 }));
+    });
+  }), 40000);
+
+  // o Bling não responde duas consultas destas ao mesmo tempo: uma espera a outra
+  let fila = Promise.resolve();
+  const vez = (f) => { const p = fila.then(f, f); fila = p.catch(() => {}); return p; };
+  const POR_PAGINA = 100;
+  const semCaixa = () => { try { const c = cfg(); return !Number(c.idControleCaixa) || !Number(c.idLojaControleCaixa); } catch (e) { return true; } };
+  const listarProdutos = (t, pagina) => vez(() => prazo(new Promise((ok, erro) => {
+    const s = loja();
+    window.xajax_obterProdutosBuscaAvancada(t, pagina, s.state.paymentInfo.idDeposito, s.state.orderData.id, false, s.getConfigs().idLojaControleCaixa, (l) => {
+      if (!Array.isArray(l)) { erro(new Error('O Bling respondeu de um jeito inesperado.')); return; }
+      ok({ mais: l.length >= POR_PAGINA, l: l.map((p) => { const e = Number(p.estoque) + (Number(p.estoqueMultiempresa) || 0); return { id: String(p.id), c: texto(p.codigo), n: texto(p.nome), un: texto(p.unidade), marca: texto(p.marca), p: cent(Number(p.preco) || 0), e: p.estoque == null || !Number.isFinite(e) ? null : e }; }) });
+    });
+  })));
+  // preço da loja e estoque na hora de colocar no orçamento
+  const detalhes = (id) => vez(() => prazo(new Promise((ok, erro) => {
+    const s = loja(), e = s.state, p = { id, idLoja: cfg().idLojaControleCaixa, idVenda: e.orderData.id, idDeposito: e.paymentInfo.idDeposito || 0 };
+    if (e.priceList && e.priceList.enabled) p.idListaPreco = e.priceList.list.id;
+    window.xajax_obterProdutoFrenteCaixa(p, (d) => {
+      if (!d || !d.nome || !Number.isFinite(Number(d.preco))) { erro(new Error('O Bling não mostrou o preço.')); return; }
+      const q = Number(d.estoque) + (Number(d.estoqueMultiempresa) || 0);
+      ok({ id: String(id), c: texto(d.codigo), n: texto(d.nome), un: texto(d.unidade), p: cent(Number(d.preco)), e: d.estoque == null || !Number.isFinite(q) ? null : q });
+    });
+  })));
+  const lerProduto = async (id) => (await chamar('GET', '/produtos/' + encodeURIComponent(id))).data || {};
+  async function lerCliente(id) {
+    // eslint-disable-next-line no-undef
+    const x = await prazo(frenteCaixa.getDadosContato(id)), d = x && ((x.body && x.body.data) || x.data);
+    if (!d || String(d.id) !== String(id)) throw new Error('O Bling não abriu o cadastro do cliente.');
+    return d;
+  }
+  const digitos = (t) => String(t || '').replace(/\D/g, '');
+  const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+  let vendedores = null;
+  const lerVendedores = () => (vendedores = vendedores || (async () => {
+    const m = new Map();
+    for (const t of ['a', 'e', 'i', 'o', 'u']) for (const v of await procurar('vendedores', t)) m.set(String(v.id), texto(v.value || v.label));
+    return [...m].map(([id, nome]) => ({ id, nome })).sort((a, b) => a.nome.localeCompare(b.nome));
+  })().catch((e) => { vendedores = null; throw e; }));
+
+  // ---------- propostas ----------
+  const dec = (v, casas) => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: casas || 2, useGrouping: false }), din = (c) => dec(c / 100);
+  const cob = (x) => (x.d ? Math.round(Number((x.p * (100 - x.d) / 100).toPrecision(12))) : x.p), vezes = (p, q) => Math.round(Number((p * q).toPrecision(12))), tot = (x) => vezes(cob(x), x.q);
+  function contas(o) {
+    const bruto = o.it.reduce((s, x) => s + vezes(x.p, x.q), 0), soma = o.it.reduce((s, x) => s + tot(x), 0), geral = Math.min(soma, o.geral || 0);
+    return { bruto, soma, liq: soma - geral, desc: bruto - soma + geral };
+  }
+  async function consumidor() {
+    const l = (await procurar('contatos', 'Consumidor Final')).filter((c) => norm(c.value || c.label) === 'CONSUMIDOR FINAL');
+    if (l.length !== 1) throw new Error('Não achei o cadastro "Consumidor Final" no Bling. Procure o cliente.');
+    return { id: String(l[0].id), nome: 'Consumidor Final' };
+  }
+  const listarPropostas = async (pagina) => ((await chamar('GET', '/propostas-comerciais/list?pagina=' + pagina + '&limite=100')).data || []).map((x) => ({ id: String(x.id), no: String(x.numeroProposta ?? x.numero ?? '').trim(), nome: texto(x.nome), data: texto(x.data), total: lerNum(x.totalOrcamento ?? x.total) }));
+  const COND = 'Pagamento combinado: ', ENTREGA = 'Entrega em domicílio.';
+  // as telas dos balcões já escrevem a forma de pagamento assim, na primeira linha das observações
+  function separaObs(t) {
+    const r = { cond: '', ent: 0, obs: [] };
+    for (const l of String(t || '').split('\n')) if (!r.cond && l.startsWith(COND)) r.cond = l.slice(COND.length).trim(); else if (l.trim() === ENTREGA) r.ent = 1; else r.obs.push(l);
+    r.obs = r.obs.join('\n').trim(); return r;
+  }
+  const juntaObs = (o) => [o.cond && COND + o.cond, o.ent && ENTREGA, o.obs].filter(Boolean).join('\n');
+  const dataBr = (s) => { const m = String(s || '').match(/^(\d{4})-(\d\d)-(\d\d)/); return m ? m[3] + '/' + m[2] + '/' + m[1] : texto(s); };
+  async function lerProposta(id) {
+    const d = (await chamar('GET', '/propostas-comerciais/' + encodeURIComponent(id))).data;
+    if (!d) throw new Error('O Bling não abriu o orçamento.');
+    const it = (d.itens || []).map((i) => {
+      const v = cent(lerNum(i.valor) || 0), lista = cent(lerNum(i.precoLista) || 0), p = lista > v ? lista : v; // "Tabela" só aparece maior quando houve desconto
+      return { id: String((i.produto && i.produto.id) || ''), c: texto(i.codigo || (i.produto && i.produto.codigo)), n: texto((i.produto && i.produto.descricao) || i.descricao), un: texto(i.unidade), q: lerNum(i.quantidade) || 0, p, d: p > v ? (p - v) / p * 100 : 0 };
+    });
+    const o = { id: String(id), no: texto(d.numero), ven: { id: String((d.vendedor && d.vendedor.id) || ''), nome: texto(d.nomeVendedor || (d.vendedor && d.vendedor.nome)) }, data: dataBr(d.data), cli: { id: String((d.contato && d.contato.id) || ''), nome: texto(d.contato && d.contato.nome) },
+      val: texto(d.validade), sit: texto(d.situacao), it, geral: 0, ...separaObs(texto(d.observacoes)) };
+    const desc = String(d.desconto ?? ''), soma = contas(o).soma, total = cent(lerNum(d.total));
+    o.geral = /%/.test(desc) ? Math.round(soma * (lerNum(desc) || 0) / 100) : cent(lerNum(desc) || 0);
+    o.difere = Number.isFinite(total) && total !== contas(o).liq ? total : null; // frete, impostos ou outra despesa que esta tela não mostra
+    return o;
+  }
+  // tentativa anterior sem resposta: a proposta pode ter sido gravada; procura antes de mandar outra
+  async function achada(o) {
+    const t = contas(o).liq, l = (await chamar('GET', '/propostas-comerciais/list?pagina=1&limite=50')).data || [];
+    return l.find((x) => Number(x.numeroProposta) >= o.tentativa && String(x.idContato) === o.cli.id && cent(lerNum(x.totalOrcamento)) === t);
+  }
+  const itensDe = (o) => o.it.map((x) => ({ produto: { id: x.id, codigo: x.c, descricao: x.n }, unidade: x.un, quantidade: dec(x.q, 4), desconto: '0,00', valor: din(cob(x)), valorTotal: din(tot(x)), descricaoDetalhada: '', precoLista: din(x.p), aliquotaIPI: '0,00' }));
+  async function incluirProposta(o) {
+    if (!o.cli.id) o.cli = await consumidor();
+    if (o.tentativa) { const a = await achada(o); if (a) return String(a.id); }
+    const t = contas(o), numero = Number((await chamar('GET', '/propostas-comerciais/obter-sequencia')).data);
+    if (!(numero > 0)) throw new Error('O Bling não informou o número do orçamento. Tente de novo.');
+    const corpo = { id: '0', data: new Date().toLocaleDateString('pt-BR'), texto: '', condicao: '', total: din(t.liq), desconto: din(t.soma - t.liq), totalProdutos: din(t.soma), observacoes: juntaObs(o), contatoAc: '', validade: o.val,
+      introducao: '', prazoEntrega: '', numero: String(numero), numeroManual: '0', totalTexto: '0,00', dataProximoContato: '', observacaoInterna: '', garantia: '', outrasDespesas: '0,00',
+      assinatura_responsavel: 'Departamento de vendas', assinatura_saudacao: 'Atenciosamente,', exibe_cond_gerais: 'N', idListaPreco: '0', modelo: 'O', nome_modelo: '', tipo_cond_comerc: 'N', tipo_orcamento: 'T',
+      totalICMS: '0,00', totalIPI: '0,00', txt_cond_comerc: '', versao: 'A', ultima_versao: '', contato: { id: o.cli.id, nome: o.cli.nome }, loja: { id: '0', unidadeNegocio: { id: '0' } }, vendedor: { id: o.ven.id },
+      itens: itensDe(o), parcelas: [], transporte: { contato: { id: 0, nome: '' }, freteModalidade: 0, frete: 0, quantidadeVolumes: 0, pesoBruto: 0, prazoEntrega: 0, etiqueta: '', volumes: [] }, anexos: { anexos: [] } };
+    o.tentativa = numero;
+    let r; try { r = await chamar('POST', '/propostas-comerciais', corpo); } catch (e) { if (e.nada) { delete o.tentativa; throw e; } throw new Error('O Bling não confirmou. Clique em Gravar de novo: antes de gravar, a tela confere se o orçamento já está lá.'); }
+    const d = (r && r.data) || r || {}, id = Number(d.id || d.idOrcamento || d.idProposta) || Number(((await achada(o)) || {}).id);
+    if (!id) throw new Error('O orçamento foi enviado, mas não achei o número dele. Clique em Gravar de novo: a tela confere antes.');
+    delete o.tentativa; return String(id);
+  }
+  // a folha de proposta do próprio Bling; ela abre a janela de imprimir sozinha
+  const imprimir = (id) => prazo(new Promise((ok, erro) => {
+    const velho = document.getElementById('tm-folha'); if (velho) velho.remove();
+    const q = document.createElement('iframe'), f = document.createElement('form');
+    q.id = q.name = 'tm-folha'; q.title = 'Folha do orçamento'; q.tabIndex = -1; q.style.cssText = 'position:fixed;left:-3000px;top:0;width:1000px;height:1200px;border:0';
+    f.method = 'post'; f.action = '/relatorios/orcamento.impressao.php'; f.target = 'tm-folha'; f.hidden = true;
+    for (const [n, v] of [['idOrcamento', id], ['imprimeOrdem', 'I']]) { const i = document.createElement('input'); i.type = 'hidden'; i.name = n; i.value = v; f.append(i); }
+    document.body.append(q, f);
+    q.onload = () => { let d; try { d = q.contentDocument; } catch (e) { /* outra página */ } if (d && d.URL === 'about:blank') return; f.remove(); if (d && d.getElementById('slot_orcamento')) ok(); else erro(new Error(LOGIN)); };
+    f.submit();
+  }), 25000);
+
+  // ---------- cadastro de produto ----------
+  const fmtNcm = (s) => { const n = digitos(s); return n.length === 8 ? n.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3') : ''; };
+  function paraTela(d) {
+    const t = d.tributacao || {}, e = d.estoque || {}, f = d.fornecedor || {}, z = (v) => { const n = lerNum(v); return Number.isFinite(n) ? n : 0; };
+    return { id: String(d.id), n: texto(d.nome), c: texto(d.codigo), gtin: texto(d.gtin), marca: texto(d.marca), un: texto(d.unidade), emb: z(d.itensPorCaixa), p: cent(z(d.preco)), cu: cent(z(f.precoCusto) || z(d.precoCusto)), ncm: digitos(t.ncm), cest: digitos(t.cest), ori: String(t.origem ?? '0') || '0',
+      pb: z(d.pesoBruto), pl: z(d.pesoLiquido), min: z(e.minimo), max: z(e.maximo), loc: texto(e.localizacao), e: e.saldoVirtualTotal == null ? null : z(e.saldoVirtualTotal), sit: texto(d.situacao) || 'A', fmt: texto(d.formato) || 'S', forn: texto(f.contato && f.contato.nome) };
+  }
+  // só o que mudou vai para o Bling: o resto do cadastro não é tocado
+  function mudancas(novo, velho) {
+    const b = {}, por = (o, k, v) => { o[k] = v; }, dif = (k) => novo[k] !== velho[k];
+    if (dif('n')) por(b, 'nome', novo.n); if (dif('c')) por(b, 'codigo', novo.c); if (dif('gtin')) por(b, 'gtin', novo.gtin); if (dif('marca')) por(b, 'marca', novo.marca); if (dif('un')) por(b, 'unidade', novo.un);
+    if (dif('emb')) por(b, 'itensPorCaixa', novo.emb); if (dif('p')) por(b, 'preco', novo.p / 100); if (dif('pb')) por(b, 'pesoBruto', novo.pb); if (dif('pl')) por(b, 'pesoLiquido', novo.pl); if (dif('sit')) por(b, 'situacao', novo.sit);
+    const t = {}, e = {};
+    if (dif('ncm')) t.ncm = fmtNcm(novo.ncm); if (dif('cest')) t.cest = novo.cest; if (dif('ori')) t.origem = Number(novo.ori);
+    if (dif('min')) e.minimo = novo.min; if (dif('max')) e.maximo = novo.max; if (dif('loc')) e.localizacao = novo.loc;
+    if (Object.keys(t).length) b.tributacao = t; if (Object.keys(e).length) b.estoque = e;
+    return b;
+  }
+  const VAZIO = { id: '', n: '', c: '', gtin: '', marca: '', un: 'PC', emb: 0, p: 0, cu: 0, ncm: '', cest: '', ori: '0', pb: 0, pl: 0, min: 0, max: 0, loc: '', e: null, sit: 'A', fmt: 'S', forn: '' };
+  const mesmoCodigo = async (c) => (await procurar('produtos', c)).find((x) => texto(x.codigo) === c);
+  async function gravarProduto(novo, velho) {
+    const corpo = mudancas(novo, velho || VAZIO), CAMPOS = ['n', 'c', 'gtin', 'marca', 'un', 'p', 'ncm'];
+    if (velho && !Object.keys(corpo).length) return { id: novo.id, igual: true };
+    if (novo.c && (!velho || novo.c !== velho.c)) { // também evita o repetido quando a resposta anterior se perdeu
+      const ja = await mesmoCodigo(novo.c);
+      if (ja) { if (!velho && novo.tentou && norm(ja.nome || ja.value) === norm(novo.n)) return { id: String(ja.id) }; throw new Error('Já existe um produto com o código ' + novo.c + ': ' + texto(ja.nome || ja.value) + '.'); }
+    }
+    let id = novo.id;
+    if (velho) {
+      const agora = paraTela(await lerProduto(id)); // outra pessoa pode ter mudado o mesmo cadastro
+      if (JSON.stringify(mudancas(agora, velho)) !== '{}') throw new Error('Este produto foi mudado no Bling por outra pessoa agora há pouco. Volte para Consulta e abra de novo.');
+      await chamar('PATCH', '/produtos/' + id, corpo);
+    } else {
+      novo.tentou = true; let r;
+      try { r = await chamar('POST', '/produtos', { tipo: 'P', situacao: 'A', formato: 'S', unidade: novo.un, ...corpo }); } catch (e) { if (e.nada) { delete novo.tentou; throw e; } throw new Error('O Bling não confirmou. Clique em Gravar de novo: antes de gravar, a tela confere se o produto já está lá.'); }
+      id = String((r && r.data && r.data.id) || (r && r.id) || '');
+      if (!Number(id)) { const ja = await mesmoCodigo(novo.c); if (!ja) throw new Error('O Bling não confirmou o cadastro. Procure o produto antes de tentar de novo.'); id = String(ja.id); }
+    }
+    const g = paraTela(await lerProduto(id)), fora = CAMPOS.filter((k) => g[k] !== novo[k]);
+    return { id, fora };
+  }
+
+  // ---------- cadastro de cliente ----------
+  async function cadastrarCliente(c, outraPessoa) {
+    const doc = digitos(c.doc);
+    if (doc) { const x = (await procurar('contatos', doc)).find((y) => digitos(y.cnpj) === doc); if (x) return { existe: x, porDoc: true }; }
+    const igual = (await procurar('contatos', c.nome)).find((y) => norm(y.value || y.label) === norm(c.nome) && !(doc && digitos(y.cnpj)));
+    if (igual && !outraPessoa) return { existe: igual };
+    const tipos = (await chamar('GET', '/contatos/tipos')).data || [], cli = tipos.find((t) => t.tipoContato === 'Cliente');
+    let r;
+    try {
+      r = await chamar('POST', '/contatos', { id: '0', nome: c.nome, fantasia: c.fan, codigo: '', tipo: doc.length === 14 ? 'J' : 'F', cnpj: c.doc, cpf_cnpj: c.doc, celular: c.cel, fone: c.tel, email: c.mail, situacao: 'A', indIEDest: '9', ie: '', ieIsento: 'N', orgaoPublico: 'N',
+        clienteDesde: new Date().toLocaleDateString('pt-BR'), tiposDeContatos: cli ? String(cli.id) : '', idContatoPessoa: [''], camposCustomizados: [], imagens: null, linhasProduto: null, attachments: [], numero: '', obs: c.obs });
+    } catch (e) { throw e.nada ? new Error('O Bling não aceitou o cadastro. ' + e.message) : new Error('Não sei se o cadastro foi salvo. Clique em Gravar de novo: se já existir, eu aviso.'); }
+    const id = Number((r && r.data && r.data.id) || (r && r.id)) || Number(((await procurar('contatos', doc || c.nome)).find((y) => norm(y.value || y.label) === norm(c.nome)) || {}).id);
+    if (!id) throw new Error('O Bling não confirmou o cadastro. Procure o cliente pelo nome antes de tentar de novo.');
+    return { id: String(id) };
+  }
+
+  // ================= tela =================
+  const DESENHOS = { doc: 'M6 2h9l4 4v16H6zM9 11h7M9 15h7', mais: 'M12 4v16M4 12h16', lapis: 'M4 20l1-5L16 4l4 4L9 19z', xis: 'M5 5l14 14M19 5L5 19', cima: 'M12 20V4M5 11l7-7 7 7', esq: 'M20 12H4M11 5l-7 7 7 7', dir: 'M4 12h16M13 5l7 7-7 7', baixo: 'M12 4v16M5 13l7 7 7-7', disco: 'M4 4h13l3 3v13H4zM8 4v5h7V4M8 20v-6h8v6', porta: 'M4 21V3h10v18M4 21h16M18 8l3 4-3 4M21 12h-8', lupa: 'M10 3a7 7 0 100 14 7 7 0 000-14M15 15l6 6', imp: 'M7 8V3h10v5M5 8h14v9H5zM8 14h8v7H8z', caixa: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', pes: 'M12 3a4 4 0 100 8 4 4 0 000-8M4 21c0-5 4-7 8-7s8 2 8 7', graf: 'M4 20V10M10 20V4M16 20v-7M3 20h18', cad: 'M4 5h16v14H4zM8 10h8M8 14h5', conf: 'M4 12l5 6L20 6' };
+  const ic = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${DESENHOS[n]}"/></svg>`;
+  // todo texto que vem do Bling ou da pessoa passa por aqui antes de ir para a página
+  const esc = (s) => String(s ?? '').replace(/[&<>"'`]/g, (c) => '&#' + c.charCodeAt(0) + ';');
+  const br = (v, d = 2) => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d }), rs = (c) => br(c / 100), qt = (v) => Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 4 });
+  const LEMBRA = 'tm-vendedor';
+  // página do Bling para o que não tem tela própria aqui. Preenchido só com endereços conferidos no menu do Bling
+  const PAGINA = {};
+
+  let casa = null, raiz = null; // elemento na página e a parte isolada do estilo do Bling
+  const $ = (s) => raiz.querySelector(s);
+  let tela = '', modo = 'consulta', aba = 0, cur = null, base = null, ocupado = false, pedido = 0;
+  const L = { // o que as setas percorrem em cada tela
+    orc: { l: [], i: -1, pag: 0, mais: true, atual: null }, prod: { l: [], i: -1, pag: -1, mais: true, atual: null, termo: '' }, cli: { l: [], i: -1, atual: null },
+  };
+  const MENUS = {
+    Movimento: [['Caixa Compartilhado', 'caixa'], ['Orçamento', 'doc', () => ir('orc')], ['Fechar o Caixa', 'conf'], 0, ['Captação de Movimento', 'caixa', 0, 1], ['Baixar Captação', 'caixa', 0, 1], 0, ['Movimento Geral', 'graf'], ['Relatórios de Vendas', 'graf'], 0, ['Cupons Fiscais Emitidos', 'doc']],
+    Produtos: [['Cadastro de Produtos', 'caixa', () => ir('prod')], ['Grupos de Produtos', 'cad'], 0, ['Entrada de Produtos', 'baixo'], ['Saída de Produtos', 'cima', 0, 1], 0, ['Corrigir Preços-Manual', 'lapis'], ['Importar Dados Produtos', 'baixo', 0, 1], 0, ['Verificar Validade Promoções', 'conf', 0, 1], ['Inventário do Estoque', 'graf'], ['Estabelecer Saldo Mínimo', 'conf', 0, 1], ['Etiquetas Avulsas', 'cad'], 0, ['Pesquisa de Produtos', 'lupa', () => pesquisa('')]],
+    Financeiro: [['Contas a Receber', 'doc', 0, 1], ['Contas Recebidas', 'doc', 0, 1], 0, ['Contas a Pagar', 'doc', 0, 1], ['Contas Pagas', 'doc', 0, 1]],
+    Cadastros: [['Clientes', 'pes', () => ir('cli')], ['Funcionários', 'pes'], ['Fornecedores', 'caixa'], ['Filial', 'cad'], ['Formas de Pagamento', 'cad'], ['Fabricantes', 'caixa']],
+    'Usuário': [['Licenciado', 'cad'], ['Manutenção', 'lapis'], 0, ['Entrar com Novo Usuário', 'pes'], 0, ['Cadastrar Usuários', 'pes'], ['Grupos', 'pes'], ['Opções de Acesso', 'conf'], 0, ['Expediente', 'cad']],
+    Fiscal: [['Natureza de Operação', 'cad'], ['Estados e ICMS', 'cad'], ['Difal', 'cad'], ['Transportadores', 'caixa'], ['Condições de Pagamento', 'cad'], ['Tabela IBGE', 'cad'], ['Tabela MVA', 'cad'], ['Emitir NFE', 'doc']],
+  };
+
+  let tA;
+  function avisa(t, erro) {
+    const a = $('#aviso'), d = [...raiz.querySelectorAll('dialog[open]')].pop(); (d || $('.app')).append(a); // por cima da janela aberta
+    clearTimeout(tA); a.className = 'aviso' + (erro ? ' erro' : ''); a.setAttribute('role', erro ? 'alert' : 'status'); a.textContent = t; a.hidden = !t;
+    if (erro) { const b = document.createElement('button'); b.textContent = 'Ok'; b.onclick = () => { a.hidden = true; }; a.append(b); } else tA = setTimeout(() => { a.hidden = true; }, 4500);
+  }
+  function pergunta(t, p, sim, f, nao = 'Não') {
+    const d = $('#perg'); d.innerHTML = `<div class="perg" style="display:block"><h2>${esc(t)}</h2><p>${esc(p)}</p><div><button id="nao">${esc(nao)}</button><button class="sim" id="sim">${esc(sim)}</button></div></div>`;
+    d.showModal(); $('#nao').onclick = () => d.close(); $('#sim').onclick = () => { d.close(); f(); };
+  }
+  // trava a tela enquanto o Bling responde: clique repetido não grava duas vezes
+  async function comEspera(msg, f) {
+    if (ocupado) return undefined; ocupado = true;
+    const e = document.createElement('div'); e.className = 'espera'; e.innerHTML = `<b role="status">${esc(msg)}</b>`; $('.app').append(e); $('#main').inert = true; $('#menu').inert = true;
+    try { return await f(); } catch (x) { avisa(x.message || 'O Bling não respondeu.', true); return undefined; } finally { ocupado = false; e.remove(); $('#main').inert = false; $('#menu').inert = false; }
+  }
+
+  let abertoPor = null;
+  function abre(b, itens) {
+    fecha(); abertoPor = b; b.setAttribute('aria-expanded', 'true'); const l = $('#lista');
+    l.innerHTML = itens.map((m, k) => (m ? `<button data-k="${k}" ${m[3] ? 'disabled' : ''}>${ic(m[1])}${esc(m[0])}</button>` : '<hr>')).join(''); l.hidden = false;
+    const r = b.getBoundingClientRect(); l.style.top = r.bottom + 'px'; l.style.left = Math.max(4, Math.min(r.left, innerWidth - l.offsetWidth - 8)) + 'px';
+    l.onclick = (e) => { const x = e.target.closest('button'); if (!x || x.disabled) return; const m = itens[x.dataset.k]; fecha(); if (m[2]) m[2](); else naoTem(m[0]); };
+  }
+  function naoTem(nome) {
+    const p = PAGINA[nome]; if (!p) { avisa(nome + ' ainda não tem tela aqui.'); return; }
+    window.open(p, '_blank', 'noopener');
+  }
+  function fecha() { $('#lista').hidden = true; if (abertoPor) abertoPor.setAttribute('aria-expanded', 'false'); abertoPor = null; }
+  const largar = (f) => pergunta('Sair sem gravar?', 'O que você digitou será perdido.', 'Sair', () => { modo = 'consulta'; cur = base = null; f(); }, 'Continuar');
+
+  function ir(t) {
+    if (ocupado) return; if (modo !== 'consulta') { largar(() => ir(t)); return; }
+    if (tela === t) return; tela = t; aba = 0; desenha();
+    if (t && !L[t].atual) primeiraVez(t);
+  }
+  async function primeiraVez(t) {
+    if (t === 'orc') { lerVendedores().then(() => { if (tela === 'orc' && modo === 'consulta') desenha(); }, () => {}); await comEspera('Buscando os orçamentos no Bling…', async () => { await maisOrc(); L.orc.i = L.orc.l.length - 1; await mostra(); }); }
+    if (t === 'prod') await comEspera('Buscando os produtos no Bling…', async () => { precisaCaixa(); await maisProd(); if (L.prod.l.length) { L.prod.i = 0; await mostra(); } });
+  }
+  const precisaCaixa = () => { if (semCaixa()) throw new Error('Falta escolher a loja no Bling. Clique em "Tela normal do Bling", confira a loja, clique em Ok e abra esta tela de novo.'); };
+  // propostas: a lista vem da mais nova para a mais antiga; aqui fica como no papel, a última é a mais nova
+  async function maisOrc() { const o = L.orc; if (!o.mais) return 0; const l = await listarPropostas(o.pag + 1), novos = l.filter((x) => !o.l.some((y) => y.id === x.id)); o.pag++; o.mais = l.length >= 100; o.l = novos.concat(o.l).sort((a, b) => Number(a.no) - Number(b.no)); return novos.length; }
+  async function maisProd() { const o = L.prod; if (!o.mais) return 0; const r = await listarProdutos(o.termo, o.pag + 1), novos = r.l.filter((x) => !o.l.some((y) => y.id === x.id)); o.pag++; o.mais = r.mais; o.l.push(...novos); return novos.length; }
+  // abre o registro marcado pelas setas ou pela pesquisa; resposta atrasada de outro registro é ignorada
+  async function mostra() {
+    const t = tela, o = L[t], x = o.l[o.i]; if (!x) { desenha(); return; }
+    const meu = ++pedido, r = t === 'orc' ? await lerProposta(x.id) : t === 'prod' ? paraTela(await lerProduto(x.id)) : clienteTela(await lerCliente(x.id));
+    if (meu !== pedido || tela !== t) return;
+    if (t === 'orc' && !r.cli.nome) r.cli.nome = x.nome;
+    o.atual = r; if (modo === 'consulta') desenha();
+  }
+  async function anda(a) {
+    const o = L[tela]; if (!o.l.length) return;
+    await comEspera('Buscando no Bling…', async () => {
+      let v = a === 'prim' ? 0 : a === 'ult' ? o.l.length - 1 : o.i + (a === 'ant' ? -1 : 1);
+      if (v < 0) { const n = tela === 'orc' ? await maisOrc() : 0; if (!n) { avisa('Este é o primeiro.'); return; } v = n - 1; }
+      if (v >= o.l.length) { const n = tela === 'prod' ? await maisProd() : 0; if (!n) { avisa('Este é o último.'); return; } }
+      if (v === o.i && a !== 'prim' && a !== 'ult') return;
+      o.i = v; await mostra();
+    });
+  }
+
+  function barra() {
+    const ed = modo !== 'consulta', tem = !!L[tela].atual;
+    const b = (a, n, ico, off, c = '') => `<button data-a="${a}" class="${c}" ${off ? 'disabled' : ''}>${ic(ico)}${n}</button>`, s = (a, n, ico) => `<button class="s" data-a="${a}" aria-label="${n}" title="${n}" ${ed || !tem ? 'disabled' : ''}>${ic(ico)}</button>`;
+    return `<div class="bot">${b('consulta', 'Consulta', 'cad', !ed, ed ? '' : 'on')}${b('inclusao', 'Inclusão', 'mais', ed, modo === 'inclusao' ? 'on' : '')}${b('alteracao', 'Alteração', 'lapis', ed || !tem, modo === 'alteracao' ? 'on' : '')}${b('exclusao', 'Exclusão', 'xis', ed || !tem)}${s('prim', 'Primeiro', 'cima')}${s('ant', 'Anterior', 'esq')}${s('prox', 'Próximo', 'dir')}${s('ult', 'Último', 'baixo')}${b('gravar', 'Gravar', 'disco', !ed, 'g')}${b('sair', 'Sair', 'porta')}</div>`;
+  }
+  const titulo = (t, m = []) => `<div class="tt"><h1>${t}</h1>${m.map((x) => `<button data-j="${x}" aria-expanded="false">${x}</button>`).join('')}<button class="x" data-a="sair" aria-label="Fechar">×</button></div>`;
+  const campo = (id, n, v, w, ro = 1, x = '', mais = '') => `<label class="c ${x}" style="flex:${w}">${n}<input id="${id}" value="${esc(v)}" ${ro ? 'readonly' : ''} ${mais} autocomplete="off"></label>`;
+  const abas = (l) => `<div class="abas" role="tablist">${l.map((n, k) => `<button role="tab" data-t="${k}" aria-selected="${k === aba}">${n}</button>`).join('')}</div>`;
+  function desenha() {
+    fecha(); const m = $('#main');
+    if (!tela) { m.innerHTML = '<div class="casa"><i></i><b>América Comercial Elétrica</b><p>Escolha no menu acima para começar.</p></div>'; return; }
+    m.innerHTML = { orc: orcTela, prod: prodTela, cli: cliTela }[tela]();
+  }
+
+  // ---------- Orçamento Balcão ----------
+  const listaVend = []; // nomes já lidos, para desenhar sem esperar
+  function orcTela() {
+    const o = cur || L.orc.atual || { no: '', data: '', ven: {}, cli: {}, cond: '', val: '', obs: '', ent: 0, it: [] }, ed = modo !== 'consulta', t = contas(o);
+    const vs = listaVend.some((v) => v.id === o.ven.id) || !o.ven.id ? listaVend : [...listaVend, { id: o.ven.id, nome: o.ven.nome || 'Vendedor ' + o.ven.id }];
+    const corpo = [() => `${ed ? `<div class="lanca lin" id="lanca">${campo('lp', 'Produto (código ou nome)', '', '1 1 260px', 0)}<button class="lupa" data-a="procprod" aria-label="Pesquisar produtos">${ic('lupa')}Procurar</button>${campo('lq', 'Qtd.', '1', '0 1 90px', 0, '', 'inputmode="decimal"')}${campo('lt', 'Tabela', '', '0 1 110px')}${campo('ld', 'Desc. %', '0', '0 1 90px', 0, '', 'inputmode="decimal"')}<button class="ok" data-a="lancar">${ic('conf')}Colocar</button><span class="est" id="est" role="status"></span></div>` : ''}
+<div class="grade"><table><thead><tr><th class="n">Item<th>Código<th>Descrição do Item<th class="n">Qtd.<th>Un.<th class="n">Tabela<th class="n d">Desc.%<th class="n">Cobrado<th class="n">Total${ed ? '<th>' : ''}</thead><tbody>${o.it.map((x, k) => `<tr><td class="n">${k + 1}<td>${esc(x.c)}<td>${esc(x.n)}<td class="n">${qt(x.q)}<td>${esc(x.un)}<td class="n">${rs(x.p)}<td class="n d">${br(x.d)}<td class="n">${rs(cob(x))}<td class="n t">${rs(tot(x))}${ed ? `<td><button data-r="${k}" aria-label="Tirar ${esc(x.n)}">Tirar</button>` : ''}`).join('')}</tbody></table>${o.it.length || !ed ? '' : '<p class="vazio">Nenhum produto ainda. Digite o código ou o nome acima e aperte Enter.</p>'}</div>`,
+    () => `<div class="lin">${campo('ocli', 'Cliente', o.cli.nome || (ed ? 'Consumidor Final' : ''), '1 1 320px')}${ed ? `<button class="lupa" data-a="proccli">${ic('pes')}Procurar cliente</button>${o.cli.id ? '<button class="lupa" data-a="semcli">Consumidor</button>' : ''}` : ''}</div><div class="lin">${campo('ocond', 'Cond. Pagto.', o.cond, '0 1 380px', !ed)}${campo('oval', 'Validade Proposta', o.val, '0 1 280px', !ed)}</div>`,
+    () => `<textarea id="oobs" aria-label="Observações" ${ed ? '' : 'readonly'}>${esc(o.obs)}</textarea>`][aba]();
+    return titulo('Orçamento Balcão', ['Modo', 'Procurar', 'Imprimir']) + `<div class="corpo"><div class="lin">${campo('ono', 'Número', o.no || (ed ? 'Novo' : ''), '0 1 140px', 1, 'big')}<label class="c big" style="flex:0 1 280px">Atendente<select id="oat" ${ed ? '' : 'disabled'}><option value="">${ed ? 'Escolha' : ''}</option>${vs.map((v) => `<option value="${esc(v.id)}" ${v.id === o.ven.id ? 'selected' : ''}>${esc(v.nome)}</option>`).join('')}</select></label>${campo('oda', 'Data', o.data, '0 1 170px', 1, 'big')}<div class="c" style="flex:1 1 200px">Cliente Atendido<b style="font:600 18px/1.2 var(--tit);color:var(--tinta);min-height:44px;display:flex;align-items:center">${esc(o.cli.nome) || (ed ? 'Consumidor Final' : '')}</b></div></div>${abas(['Produtos Vendidos', 'Dados do Cliente', 'Observações'])}${corpo}</div>
+<div class="pe"><div class="cx"><small>Entrega Domicílio</small><span>${['Não', 'Sim'].map((n, k) => `<label><input type="radio" name="ent" value="${k}" ${Number(o.ent) === k ? 'checked' : ''} ${ed ? '' : 'disabled'}> ${n}</label>`).join('')}</span></div><div class="cx"><small>Itens</small><b>${o.it.length}</b></div><div class="cx"><small>Volumes</small><b>${qt(o.it.reduce((s, x) => s + x.q, 0))}</b></div><div class="cx"><small>Total Bruto</small><b>${rs(t.bruto)}</b></div><div class="cx"><small>Descontos</small><span>${ed ? '<input type="text" id="odesc" aria-label="Desconto em % para todos os itens" placeholder="%" inputmode="decimal"> ' : ''}<b class="d">${br(t.bruto ? t.desc / t.bruto * 100 : 0)}% &nbsp;${rs(t.desc)}</b></span></div><div class="cx liq"><small>Total Líquido</small><b>${rs(ed || o.difere == null ? t.liq : o.difere)}</b></div></div>${barra()}<div class="st"><span>${{ consulta: 'Consultando', inclusao: 'Incluindo orçamento novo', alteracao: 'Alterando' }[modo]}</span>${o.sit && !ed ? `<span>Situação: ${esc(o.sit)}</span>` : ''}${!ed && o.difere != null ? '<span>Tem frete, imposto ou outra despesa lançada no Bling.</span>' : ''}<span>F10 Sair</span></div>`;
+  }
+  let escolhido = null, buscando = 0;
+  async function poe(p) { // preço e estoque são sempre os de agora
+    if (aba !== 0) { guarda(); aba = 0; desenha(); }
+    const meu = ++buscando; escolhido = null; $('#lp').value = p.c || p.n; estoque('Buscando o preço…');
+    let d; try { precisaCaixa(); d = await detalhes(p.id); } catch (e) { if (meu === buscando && $('#lp')) { estoque(''); avisa(e.message, true); } return; }
+    if (meu !== buscando || !$('#lp')) return;
+    escolhido = { ...d, c: d.c || p.c || '' }; $('#lp').value = d.c || d.n; $('#lt').value = rs(d.p); // o nome vai na linha de baixo
+    estoque(d.n + '. ' + (d.e == null ? 'O Bling não mostrou o estoque.' : d.e > 0 ? 'Estoque: ' + qt(d.e) + ' ' + d.un : 'Sem estoque no Bling (' + qt(d.e) + ').'), d.e != null && d.e <= 0);
+    $('#lq').focus(); $('#lq').select();
+  }
+  function estoque(t, falta) { const e = $('#est'); if (e) { e.textContent = t; e.className = 'est' + (falta ? ' falta' : ''); } }
+  const digitado = () => $('#lp').value.trim(), valeEscolhido = () => escolhido && (digitado() === escolhido.c || digitado() === escolhido.n);
+  async function achaProd() {
+    const v = digitado(); if (!v) { pesquisa(''); return; } if (valeEscolhido()) { $('#lq').focus(); $('#lq').select(); return; }
+    const meu = ++buscando; estoque('Procurando…');
+    let l; try { l = await procurar('produtos', v, { apenasVenda: 'S' }); } catch (e) { if (meu === buscando) { estoque(''); avisa(e.message, true); } return; }
+    if (meu !== buscando || !$('#lp') || digitado() !== v) return; estoque('');
+    const exato = l.filter((x) => norm(x.codigo) === norm(v)), leitor = /^\d{8,14}$/.test(v) && l.length === 1; // código de barras vem do leitor
+    if (exato.length === 1 || leitor) { const x = exato[0] || l[0]; poe({ id: x.id, c: texto(x.codigo), n: texto(x.nome || x.value) }); } else pesquisa(v);
+  }
+  function lancar() {
+    if (!valeEscolhido()) { achaProd(); return; }
+    const q = num($('#lq').value), dt = $('#ld').value.trim(), d = dt ? num(dt) : 0;
+    if (!(q > 0)) { avisa('Digite a quantidade.', true); return; } if (!(d >= 0 && d < 100)) { avisa('O desconto precisa ficar entre 0 e 99%.', true); return; }
+    if (!(escolhido.p > 0)) { avisa('Este produto está sem preço no Bling. Coloque o preço no cadastro antes.', true); return; }
+    guarda(); cur.it.push({ id: escolhido.id, c: escolhido.c, n: escolhido.n, un: escolhido.un, q, p: escolhido.p, d }); escolhido = null; buscando++; desenha(); $('#lp').focus();
+    const g = $('.grade'); g.scrollTop = g.scrollHeight;
+  }
+
+  // ---------- Cadastro de Produtos ----------
+  const mb = (x) => (x.cu > 0 ? (x.p / x.cu - 1) * 100 : null);
+  const rad = (id, t, l, v, ro, c = '') => `<fieldset class="${c}"><legend>${t}</legend>${l.map(([k, n]) => `<label><input type="radio" name="${id}" value="${k}" ${String(v) === k ? 'checked' : ''} ${ro ? 'disabled' : ''}>${n}</label>`).join('')}</fieldset>`;
+  const ORIGEM = [['0', '0-Nacional'], ['1', '1-Importado - Importação Direta'], ['2', '2-Importado - Comprado no Mercado Interno']];
+  function prodTela() {
+    const x = cur || L.prod.atual || { ...VAZIO, un: '' }, ro = modo === 'consulta', m = mb(x), f = (k, n, w, v = x[k], r = ro, c = '', a = '') => campo('q_' + k, n, v, w, r, c, a);
+    const org = ORIGEM.some(([k]) => k === x.ori) ? ORIGEM : [...ORIGEM, [x.ori, x.ori + '-Outra origem']], num2 = 'inputmode="decimal"';
+    const nfe = `<div class="lin">${f('ncm', 'Classificação Fiscal/NCM', '0 1 190px', fmtNcm(x.ncm) || x.ncm)}${f('cest', 'CEST', '0 1 120px')}${f('un', 'Unidade p/NFE', '0 1 120px')}${f('pb', 'Peso Bruto', '0 1 120px', br(x.pb, 3), ro, '', num2)}${f('pl', 'Peso Líquido', '0 1 120px', br(x.pl, 3), ro, '', num2)}</div><div class="duo"><div>${rad('q_ori', 'Origem', org, x.ori, ro, 'col')}</div><div class="sit"><label>Estoque mínimo<input id="q_min" value="${qt(x.min)}" ${ro ? 'readonly' : ''} ${num2}></label><label>Estoque máximo<input id="q_max" value="${qt(x.max)}" ${ro ? 'readonly' : ''} ${num2}></label><label>Localização<input id="q_loc" value="${esc(x.loc)}" ${ro ? 'readonly' : ''} style="width:150px"></label></div><div><b class="rot">Posição de Estoque</b><div class="grade" style="min-height:90px"><table><thead><tr><th>Filial<th class="n">Estoque<th class="n">Mínimo</thead><tbody>${x.id ? `<tr><td>001<td class="n e">${x.e == null ? '' : qt(x.e)}<td class="n">${qt(x.min)}` : ''}</tbody></table></div></div></div>`;
+    return titulo('Cadastro de Produtos', ['Modo', 'Procurar']) + `<div class="corpo prod"><div class="abas"><button aria-selected="true" class="pri">Detalhes do Produto</button><button data-a="procurarprod" class="pri" ${ro ? '' : 'disabled'}>Procurar</button></div><div class="lin">${f('c', 'Produto', '0 1 190px', x.c, ro, 'big')}${f('n', 'Nome', '3 1 340px', x.n, ro, '', 'maxlength="120"')}${f('gtin', 'Cod.Barras', '1 1 180px', x.gtin, ro, 'bar')}</div><div class="lin">${f('marca', 'Fabricante', '2 1 280px')}${f('emb', 'Embalagem Fábrica', '0 1 160px', qt(x.emb), ro, '', num2)}${rad('q_sit', 'Situação', [['A', 'Ativo'], ['I', 'Inativo']], x.sit, ro || modo === 'inclusao')}</div><div class="lin preco">${f('cu', 'Custo', '0 1 130px', x.cu ? rs(x.cu) : '', 1)}${campo('q_mb', 'MB %', m == null ? '' : br(m, 3), '0 1 120px', ro || m == null, '', num2)}${f('p', 'Venda', '0 1 150px', rs(x.p), ro, 'big', num2)}<span class="ult">${x.cu ? (x.forn ? 'Custo do fornecedor ' + esc(x.forn) : '') : x.id ? 'Este produto está sem custo no Bling.' : ''}</span></div>${abas(['Informações para NFE'])}${nfe}</div>${barra()}`;
+  }
+  const lerLivre = (id) => { const e = $('#q_' + id); return e && e.value !== e.defaultValue ? e.value.trim() : undefined; }; // campo não mexido fica como o Bling mandou
+  function guardaProd() {
+    for (const k of ['n', 'c', 'gtin', 'marca', 'un', 'loc']) { const v = lerLivre(k); if (v !== undefined) cur[k] = v; }
+    for (const k of ['ncm', 'cest']) { const v = lerLivre(k); if (v !== undefined) cur[k] = digitos(v); }
+    for (const k of ['emb', 'pb', 'pl', 'min', 'max']) { const v = lerLivre(k); if (v !== undefined) cur[k] = v ? num(v) : 0; }
+    const p = lerLivre('p'); if (p !== undefined) cur.p = p ? cent(num(p)) : 0;
+    for (const e of raiz.querySelectorAll('[name^=q_]:checked')) cur[e.name.slice(2)] = e.value;
+  }
+  const gtinCerto = (g) => /^(\d{8}|\d{12,14})$/.test(g) && (10 - [...g].reverse().slice(1).reduce((s, d, i) => s + Number(d) * (i % 2 ? 1 : 3), 0) % 10) % 10 === Number(g.slice(-1));
+  function problemaProd(x) {
+    if (!x.n) return ['Digite o nome do produto.', '#q_n']; if (!x.c) return ['Digite o código do produto.', '#q_c'];
+    if (!(x.p > 0)) return ['Digite o preço de venda.', '#q_p']; if (!x.un) return ['Digite a unidade, por exemplo PC ou MT.', '#q_un'];
+    if (x.ncm && x.ncm.length !== 8) return ['O NCM precisa ter 8 números.', '#q_ncm']; if (x.cest && x.cest.length !== 7) return ['O CEST precisa ter 7 números.', '#q_cest'];
+    if (x.gtin && (!base || x.gtin !== base.gtin) && !gtinCerto(x.gtin)) return ['O código de barras não confere. Passe o leitor de novo ou deixe vazio.', '#q_gtin'];
+    for (const k of ['emb', 'pb', 'pl', 'min', 'max']) if (!(x[k] >= 0)) return ['Confira os números digitados.', '#q_' + k];
+    return null;
+  }
+
+  // ---------- Cadastro de Clientes ----------
+  const clienteTela = (d) => ({ id: String(d.id), cod: texto(d.codigo), nome: texto(d.nome), fan: texto(d.fantasia), end: texto(d.endereco), num: texto(d.numero), comp: texto(d.complemento), bai: texto(d.bairro), cid: texto(d.cidade), uf: texto(d.uf), cep: texto(d.cep), ie: texto(d.ie || d.rg), doc: texto(d.cpf_cnpj), nasc: dataBr(/^0000/.test(d.dataNascimento) ? '' : d.dataNascimento), tel: texto(d.fone), cel: texto(d.celular), mail: texto(d.email), obs: texto(d.obs) });
+  const LINHAS = [[['end', 'Endereço', '3 1 300px'], ['num', 'Nº', '0 1 100px'], ['comp', 'Complemento', '1 1 150px']], [['bai', 'Bairro', '1 1 200px'], ['cid', 'Cidade', '1 1 220px'], ['uf', 'UF', '0 1 70px'], ['cep', 'CEP', '0 1 130px']], [['ie', 'RG/IE', '1 1 160px'], ['doc', 'CPF/CNPJ', '1 1 200px'], ['nasc', 'Data Nasc.', '0 1 150px']], [['tel', 'Telefone', '1 1 150px'], ['cel', 'Celular', '1 1 150px'], ['mail', 'E-Mail', '2 1 240px']], [['obs', 'Obs.', '1 1 100%']]];
+  const CLI_GRAVA = ['nome', 'fan', 'doc', 'tel', 'cel', 'mail', 'obs']; // o que o cadastro novo manda para o Bling
+  function cliTela() {
+    const c = cur || L.cli.atual || {}, ed = modo !== 'consulta', ro = (k) => !(ed && CLI_GRAVA.includes(k));
+    return titulo('Cadastro de Clientes', ['Modo', 'Procurar']) + `<div class="corpo"><div class="lin">${campo('k_cod', 'Cliente', c.cod, '0 1 120px')}${campo('k_nome', 'Nome', c.nome, '2 1 300px', ro('nome'))}${campo('k_fan', 'Nome Fantasia', c.fan, '1 1 220px', ro('fan'))}</div>${abas(['Dados Básicos'])}${c.id || ed ? LINHAS.map((l) => `<div class="lin">${l.map(([k, n, w]) => campo('k_' + k, n, c[k], w, ro(k))).join('')}</div>`).join('') : `<p class="vazio">Procure o cliente pelo nome, CPF ou CNPJ.</p><div><button class="lupa" data-a="procurarcli">${ic('pes')}Procurar cliente</button></div>`}</div>${barra()}`;
+  }
+  const docCerto = (s) => {
+    const n = digitos(s); if (/^(\d)\1+$/.test(n)) return false;
+    const dv = (b, p) => { const r = [...b].reduce((t, d, i) => t + Number(d) * p[i], 0) % 11; return r < 2 ? 0 : 11 - r; };
+    if (n.length === 11) { const a = dv(n.slice(0, 9), [10, 9, 8, 7, 6, 5, 4, 3, 2]); return n.slice(9) === '' + a + dv(n.slice(0, 9) + a, [11, 10, 9, 8, 7, 6, 5, 4, 3, 2]); }
+    if (n.length === 14) { const p = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2], a = dv(n.slice(0, 12), p.slice(1)); return n.slice(12) === '' + a + dv(n.slice(0, 12) + a, p); }
+    return false;
+  };
+
+  function guarda() {
+    if (!cur) return; const g = (id, k) => { const e = $('#' + id); if (e) cur[k] = e.value.trim(); };
+    if (tela === 'orc') { g('ocond', 'cond'); g('oval', 'val'); g('oobs', 'obs'); const s = $('#oat'); cur.ven = { id: s.value, nome: s.value ? s.selectedOptions[0].textContent : '' }; cur.ent = Number(($('[name=ent]:checked') || { value: 0 }).value); }
+    if (tela === 'prod') guardaProd();
+    if (tela === 'cli') for (const k of CLI_GRAVA) g('k_' + k, k);
+  }
+
+  // ---------- pesquisas ----------
+  let pqT = '', pqTipo = 'meio', pqOrd = 'n', pqS = 0, pqL = [], pqPag = 0, pqMais = false, pqVez = 0, pqMsg = '';
+  function janela(html) { const d = $('#pq'); d.onchange = d.onkeydown = null; d.innerHTML = html; d.showModal(); $('#pqx').onclick = () => d.close(); if ($('#pqs')) $('#pqs').onclick = () => d.close(); return d; }
+  const cabeca = (t) => `<div class="tt"><h1>${t}</h1><button class="x" id="pqx" aria-label="Fechar">×</button></div>`;
+  function pesquisa(t) {
+    if (ocupado) return; pqT = t; pqS = 0; pqL = []; pqMsg = '';
+    const radios = (n, tt, l, v) => `<fieldset><legend>${tt}</legend>${l.map(([k, x]) => `<label><input type="radio" name="${n}" value="${k}" ${k === v ? 'checked' : ''}>${x}</label>`).join('')}</fieldset>`;
+    const d = janela(`${cabeca('Pesquisar Produtos')}<div class="corpo"><div class="lin"><label class="c" style="flex:1 1 280px">Procurar por<input id="pqi" value="${esc(t)}" autocomplete="off"></label>${radios('pt', 'Tipo de Pesquisa', [['ini', 'Início'], ['meio', 'Meio']], pqTipo)}${radios('po', 'Ordem', [['c', 'Código'], ['n', 'Produto']], pqOrd)}</div><div class="grade" id="pqg"></div></div><div class="bot"><span style="flex:1;align-self:center;color:var(--suave);font-size:15px">${tela === 'orc' && modo !== 'consulta' ? 'Enter ou clique na linha marcada coloca no orçamento.' : modo === 'consulta' ? 'Enter ou clique na linha marcada abre o cadastro.' : 'Setas para andar na lista.'}</span><button id="pqs" style="flex:0 0 130px">${ic('porta')}Saída</button></div>`);
+    $('#pqi').focus(); $('#pqi').select(); buscaPq();
+    let tb; $('#pqi').oninput = (e) => { pqT = e.target.value; clearTimeout(tb); pqVez++; tb = setTimeout(buscaPq, 350); };
+    d.onchange = (e) => { if (e.target.type !== 'radio') return; if (e.target.name === 'pt') pqTipo = e.target.value; if (e.target.name === 'po') pqOrd = e.target.value; pqS = 0; lpq(); };
+    d.onkeydown = (e) => {
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target.type !== 'radio') { e.preventDefault(); const n = achados().length; pqS = Math.max(0, Math.min(n - 1, pqS + (e.key === 'ArrowDown' ? 1 : -1))); lpq(); }
+      if (e.key === 'Enter' && e.target.id === 'pqi') { e.preventDefault(); if (pqMsg !== 'Procurando…' && $('#pqi').value === pqFeito) pega(); }
+    };
+    $('#pqg').onclick = (e) => { if (e.target.closest('[data-mais]')) { buscaPq(true); return; } const r = e.target.closest('[data-p]'); if (r) { const k = Number(r.dataset.p), dup = k === pqS; pqS = k; if (dup) pega(); else lpq(); } };
+  }
+  let pqFeito = null;
+  async function buscaPq(mais) {
+    const meu = ++pqVez, t = pqT.trim(); if (!mais) { pqMsg = 'Procurando…'; pqFeito = null; }
+    if (!mais) lpq();
+    try { precisaCaixa(); const r = await listarProdutos(t, mais ? pqPag + 1 : 0); if (meu !== pqVez || !$('#pqg')) return; pqL = mais ? pqL.concat(r.l.filter((x) => !pqL.some((y) => y.id === x.id))) : r.l; pqPag = mais ? pqPag + 1 : 0; pqMais = r.mais; pqMsg = ''; if (!mais) pqS = 0; pqFeito = pqT; } catch (e) { if (meu !== pqVez) return; pqMsg = e.message; pqL = mais ? pqL : []; pqMais = false; }
+    lpq();
+  }
+  function achados() { const t = norm(pqT); return pqL.filter((x) => pqTipo !== 'ini' || !t || norm(x.n).startsWith(t) || norm(x.c).startsWith(t)).sort((a, b) => a[pqOrd].localeCompare(b[pqOrd], 'pt-BR', { numeric: true })); }
+  function lpq() {
+    const g = $('#pqg'); if (!g) return; const l = achados();
+    g.innerHTML = pqMsg ? `<p class="vazio" role="status">${esc(pqMsg)}</p>` : `<table><thead><tr><th>Código<th>Produto<th>Fabricante<th>Un.<th class="n">Preço<th class="n">Estoq.</thead><tbody>${l.map((x, k) => `<tr data-p="${k}" class="${k === pqS ? 'sel' : ''}"><td>${esc(x.c)}<td>${esc(x.n)}<td>${esc(x.marca)}<td>${esc(x.un)}<td class="n">${rs(x.p)}<td class="n e">${x.e == null ? '' : qt(x.e)}`).join('')}</tbody></table>${l.length ? '' : '<p class="vazio">Nenhum produto encontrado.</p>'}${pqMais ? '<p class="vazio"><button data-mais="1" class="lupa">Mostrar mais produtos</button></p>' : ''}`;
+    const s = g.querySelector('.sel'); if (s) s.scrollIntoView({ block: 'nearest' });
+  }
+  function pega() {
+    const l = achados(), x = l[pqS]; if (!x) return;
+    if (tela === 'orc' && modo !== 'consulta') { $('#pq').close(); poe(x); return; }
+    if (modo !== 'consulta') return;
+    $('#pq').close(); tela = 'prod'; aba = 0; Object.assign(L.prod, { l, i: pqS, pag: pqPag, mais: pqMais, termo: pqT.trim(), atual: null }); desenha();
+    comEspera('Abrindo o cadastro…', mostra);
+  }
+  // lista simples com busca opcional: orçamentos (já carregados) e clientes (procura no Bling)
+  function escolhe(t, cab, dica, busca, f) {
+    let l = [], k = 0, v = 0, tb;
+    const d = janela(`${cabeca(t)}<div class="corpo"><label class="c">Procurar por<input id="pqi" autocomplete="off" placeholder="${esc(dica)}"></label><div class="grade" id="pqg"></div></div>`), g = $('#pqg');
+    const pinta = (msg) => { g.innerHTML = msg ? `<p class="vazio" role="status">${esc(msg)}</p>` : `<table><thead><tr>${cab.map((x) => `<th>${x}`).join('')}</thead><tbody>${l.map((x, i) => `<tr data-p="${i}" class="${i === k ? 'sel' : ''}" style="cursor:pointer">${x.cols.map((y) => `<td>${esc(y)}`).join('')}`).join('')}</tbody></table>${l.length ? '' : '<p class="vazio">Nada encontrado.</p>'}`; const s = g.querySelector('.sel'); if (s) s.scrollIntoView({ block: 'nearest' }); };
+    const roda = async () => { const meu = ++v; pinta('Procurando…'); try { const r = await busca($('#pqi').value.trim()); if (meu !== v || !$('#pqg')) return; l = r.l || []; k = 0; pinta(r.msg); } catch (e) { if (meu === v) { l = []; pinta(e.message); } } };
+    const vai = (i) => { if (!l[i]) return; d.close(); f(l[i], l, i); };
+    $('#pqi').oninput = () => { clearTimeout(tb); v++; l = []; tb = setTimeout(roda, 300); };
+    d.onkeydown = (e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); k = Math.max(0, Math.min(l.length - 1, k + (e.key === 'ArrowDown' ? 1 : -1))); pinta(); } if (e.key === 'Enter' && e.target.id === 'pqi') { e.preventDefault(); vai(k); } };
+    g.onclick = (e) => { const r = e.target.closest('[data-p]'); if (r) vai(Number(r.dataset.p)); };
+    $('#pqi').focus(); roda();
+  }
+  const procCli = (f) => escolhe('Procurar Cliente', ['Nome', 'CPF/CNPJ'], 'Nome, CPF ou CNPJ', async (t) => (t.length < 2 ? { msg: 'Digite pelo menos 2 letras.' } : { l: (await procurar('contatos', t)).map((c) => ({ id: String(c.id), nome: texto(c.value || c.label), cols: [texto(c.value || c.label), texto(c.cnpj)] })) }), f);
+  const procOrc = () => escolhe('Procurar Orçamento', ['Número', 'Data', 'Cliente', 'Total'], 'Número ou nome do cliente', async (t) => {
+    const p = norm(t), acha = () => L.orc.l.filter((o) => !p || o.no === t || norm(o.nome).includes(p) || o.no.startsWith(t));
+    if (!L.orc.l.length) await maisOrc();
+    for (let k = 0; k < 3 && p && !acha().length && L.orc.mais; k++) await maisOrc(); // olha até 300 orçamentos a mais
+    return { l: acha().reverse().slice(0, 200).map((o) => ({ id: o.id, cols: [o.no, dataBr(o.data), o.nome, Number.isFinite(o.total) ? br(o.total) : ''] })) };
+  }, (x) => { L.orc.i = L.orc.l.findIndex((o) => o.id === x.id); comEspera('Abrindo o orçamento…', mostra); });
+  const procCadCli = () => procCli((x, l, i) => { Object.assign(L.cli, { l, i, atual: null }); comEspera('Abrindo o cadastro…', mostra); });
+
+  // ---------- botões de baixo ----------
+  const hoje = () => new Date().toLocaleDateString('pt-BR');
+  const lembrado = () => { try { return localStorage.getItem(LEMBRA) || ''; } catch (e) { return ''; } };
+  async function acao(a) {
+    if (ocupado) return;
+    if (a === 'sair') { if (!tela) return; if (modo !== 'consulta') largar(() => { tela = ''; desenha(); }); else { tela = ''; desenha(); } return; }
+    if (['prim', 'ant', 'prox', 'ult'].includes(a)) { if (modo === 'consulta') anda(a); return; }
+    if (a === 'consulta') { largar(desenha); return; }
+    if (a === 'inclusao') {
+      if (tela === 'orc' && !listaVend.length) { await comEspera('Buscando os atendentes no Bling…', lerNomes); if (!listaVend.length) return; }
+      modo = a; aba = 0; base = null; escolhido = null; buscando++;
+      if (tela === 'orc') { const v = listaVend.find((x) => x.id === lembrado()); cur = { id: '', no: '', ven: v ? { ...v } : { id: '', nome: '' }, data: hoje(), cli: { id: '', nome: '' }, cond: '', val: '', obs: '', ent: 0, geral: 0, it: [] }; desenha(); $('#lp').focus(); }
+      if (tela === 'prod') { cur = { ...VAZIO }; desenha(); $('#q_c').focus(); }
+      if (tela === 'cli') { cur = { nome: '' }; desenha(); $('#k_nome').focus(); }
+      return;
+    }
+    if (a === 'alteracao') {
+      if (!L[tela].atual) return;
+      if (tela !== 'prod') { avisa(tela === 'orc' ? 'Orçamento já gravado ainda não pode ser alterado por aqui. Use Propostas comerciais no Bling.' : 'Cliente já cadastrado ainda não pode ser alterado por aqui. Use Contatos no Bling.', true); return; }
+      if (L.prod.atual.fmt !== 'S') { avisa('Produto com variação ou composição só pode ser alterado no cadastro do Bling.', true); return; }
+      await comEspera('Abrindo para alterar…', mostra); // parte sempre do cadastro de agora
+      if (!L.prod.atual || ocupado) return; modo = a; aba = 0; base = { ...L.prod.atual }; cur = { ...base }; desenha(); $('#q_n').focus(); return;
+    }
+    if (a === 'exclusao') { avisa('A exclusão é feita na tela normal do Bling, para nada sumir por engano.', true); return; }
+    if (a === 'gravar') { gravar(); return; }
+    if (a === 'procurarprod') { pesquisa(''); return; }
+    if (a === 'procurarcli') { procCadCli(); return; }
+    if (a === 'procprod') { pesquisa(valeEscolhido() ? '' : digitado()); return; }
+    if (a === 'lancar') { lancar(); return; }
+    if (a === 'proccli') { procCli((x) => { guarda(); cur.cli = { id: x.id, nome: x.nome }; desenha(); }); return; }
+    if (a === 'semcli') { guarda(); cur.cli = { id: '', nome: '' }; desenha(); }
+  }
+  async function gravar(mesmoAssim) {
+    if (modo === 'consulta' || ocupado) return; guarda();
+    if (tela === 'orc') {
+      if ($('#lp') && digitado()) { avisa('Falta clicar em Colocar no produto que você digitou.', true); return; }
+      if (!cur.it.length) { avisa('Coloque pelo menos um produto.', true); return; }
+      if (!cur.ven.id) { avisa('Escolha o atendente.', true); $('#oat').focus(); return; }
+      const id = await comEspera('Gravando no Bling…', () => incluirProposta(cur)); if (!id) return;
+      try { localStorage.setItem(LEMBRA, cur.ven.id); } catch (e) { /* só não lembra */ }
+      Object.assign(L.orc, { l: [], i: -1, pag: 0, mais: true, atual: { ...cur, id, no: '' } }); modo = 'consulta'; cur = null; aba = 0; desenha();
+      await comEspera('Conferindo no Bling…', async () => { await maisOrc(); L.orc.i = L.orc.l.findIndex((o) => o.id === id); L.orc.atual = await lerProposta(id); desenha(); });
+      const o = L.orc.atual; if (o.no) pergunta('Orçamento ' + o.no + ' gravado', 'Total de R$ ' + rs(contas(o).liq) + '. Quer imprimir agora?', 'Imprimir', imprimeAtual, 'Agora não'); else avisa('Orçamento gravado no Bling.');
+      return;
+    }
+    if (tela === 'prod') {
+      const p = problemaProd(cur); if (p) { avisa(p[0], true); const e = $(p[1]); if (e) e.focus(); return; }
+      if (base && base.p !== cur.p && !mesmoAssim) { pergunta('Mudar o preço?', `${cur.n}: de R$ ${rs(base.p)} para R$ ${rs(cur.p)}. Vale para a loja toda.`, 'Mudar', () => gravar(true)); return; }
+      const novo = modo === 'inclusao', r = await comEspera('Gravando no Bling…', () => gravarProduto(cur, base)); if (!r) return;
+      modo = 'consulta'; const feito = cur; cur = base = null;
+      if (novo) { L.prod.l.push({ id: r.id }); L.prod.i = L.prod.l.length - 1; } L.prod.atual = { ...feito, id: r.id }; desenha();
+      await comEspera('Conferindo no Bling…', mostra);
+      const NOMES = { n: 'nome', c: 'código', gtin: 'código de barras', marca: 'fabricante', un: 'unidade', p: 'preço', ncm: 'NCM' };
+      if (r.igual) avisa('Nada mudou, então nada foi gravado.'); else if (r.fora && r.fora.length) avisa('Gravado, mas o Bling guardou diferente: ' + r.fora.map((k) => NOMES[k]).join(', ') + '. Confira na tela.', true); else avisa(novo ? 'Produto cadastrado no Bling.' : 'Produto alterado no Bling.');
+      return;
+    }
+    cur.nome = cur.nome || ''; if (cur.nome.length < 3) { avisa('Digite o nome do cliente.', true); $('#k_nome').focus(); return; }
+    if (cur.doc && !docCerto(cur.doc)) { avisa('O CPF ou CNPJ não confere.', true); $('#k_doc').focus(); return; }
+    const r = await comEspera('Gravando no Bling…', () => cadastrarCliente(cur, mesmoAssim)); if (!r) return;
+    if (r.existe) {
+      const nome = texto(r.existe.value || r.existe.label);
+      if (r.porDoc) avisa('Este CPF ou CNPJ já está cadastrado: ' + nome + '.', true); else pergunta('Já existe um cliente com este nome', nome + (r.existe.cnpj ? ', ' + r.existe.cnpj : '') + '. É outra pessoa?', 'É outra pessoa', () => gravar(true), 'Voltar');
+      return;
+    }
+    modo = 'consulta'; Object.assign(L.cli, { l: [{ id: r.id }], i: 0, atual: { ...cur, id: r.id } }); cur = null; desenha(); await comEspera('Conferindo no Bling…', mostra); avisa('Cliente cadastrado no Bling.');
+  }
+  const imprimeAtual = () => { const o = L.orc.atual; if (o && modo === 'consulta') comEspera('Preparando a folha…', () => imprimir(o.id)); else avisa('Grave o orçamento antes de imprimir.', true); };
+  async function lerNomes() { const l = await lerVendedores(); listaVend.splice(0, listaVend.length, ...l); }
+
+  // ---------- montagem ----------
+  function ligar() {
+    $('#menu').innerHTML = Object.keys(MENUS).map((k) => `<button data-m="${k}" aria-expanded="false">${k}</button>`).join('');
+    $('#menu').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b === abertoPor) fecha(); else abre(b, MENUS[b.dataset.m]); };
+    $('#menu').onmouseover = (e) => { const b = e.target.closest('button'); if (b && abertoPor && b !== abertoPor && abertoPor.dataset.m) abre(b, MENUS[b.dataset.m]); };
+    const app = $('.app'), m = $('#main');
+    // o aviso vermelho some assim que a pessoa segue em frente
+    for (const t of ['click', 'input']) app.addEventListener(t, (e) => { const a = $('#aviso'); if (!a.hidden && a.classList.contains('erro') && !a.contains(e.target)) a.hidden = true; }, true);
+    app.addEventListener('click', (e) => { if (!e.target.closest('#lista,[aria-expanded]')) fecha(); });
+    m.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
+      if (d.a) { acao(d.a); return; } if (d.t != null) { guarda(); escolhido = null; buscando++; aba = Number(d.t); desenha(); return; }
+      if (d.r != null) { guarda(); cur.it.splice(Number(d.r), 1); desenha(); return; }
+      if (!d.j) return; if (b === abertoPor) { fecha(); return; }
+      const ed = modo !== 'consulta', z = (n, i, a, x) => [n, i, () => acao(a), x];
+      abre(b, d.j === 'Modo' ? [z('Consulta', 'cad', 'consulta', !ed), z('Inclusão', 'mais', 'inclusao', ed), z('Alteração', 'lapis', 'alteracao', ed), z('Exclusão', 'xis', 'exclusao', ed), 0, z('Primeiro', 'cima', 'prim', ed), z('Anterior', 'esq', 'ant', ed), z('Próximo', 'dir', 'prox', ed), z('Último', 'baixo', 'ult', ed), 0, z('Sair', 'porta', 'sair')]
+        : d.j === 'Procurar' ? [tela === 'prod' ? ['Produto', 'lupa', () => pesquisa(''), ed] : tela === 'orc' ? ['Orçamento', 'lupa', procOrc, ed] : ['Cliente', 'lupa', procCadCli, ed]] : [['Orçamento - A4', 'imp', imprimeAtual, ed || !L.orc.atual]]);
+    });
+    m.addEventListener('keydown', (e) => { // o leitor de código termina com Enter
+      if (e.key !== 'Enter') return; const id = e.target.id;
+      if (id === 'lp') { e.preventDefault(); achaProd(); } if (id === 'lq') { e.preventDefault(); $('#ld').focus(); $('#ld').select(); } if (id === 'ld') { e.preventDefault(); lancar(); } if (id === 'odesc') { e.preventDefault(); e.target.blur(); }
+    });
+    m.addEventListener('input', (e) => {
+      if (!cur) return; const id = e.target.id;
+      if (id === 'q_mb') { const v = num(e.target.value); if (Number.isFinite(v)) $('#q_p').value = rs(Math.round(cur.cu * (1 + v / 100))); }
+      if (id === 'q_p' && cur.cu > 0) { const v = num(e.target.value); $('#q_mb').value = Number.isFinite(v) ? br((cent(v) / cur.cu - 1) * 100, 3) : ''; }
+    });
+    m.addEventListener('change', (e) => { if (e.target.id !== 'odesc' || !cur) return; const t = e.target.value.trim(), d = t ? num(t) : 0; if (!(d >= 0 && d < 100)) { avisa('O desconto precisa ficar entre 0 e 99%.', true); return; } guarda(); for (const x of cur.it) x.d = d; desenha(); });
+    // atalhos do Bling não disparam por baixo; F10 sai, como no sistema atual
+    casa.addEventListener('keydown', (e) => {
+      if (e.key === 'F10') { e.preventDefault(); const p = [...raiz.querySelectorAll('dialog[open]')].pop(); if (p) p.close(); else acao('sair'); } if (e.key === 'Escape') fecha(); if (e.key !== 'F5' && e.key !== 'F11') e.stopPropagation();
+    });
+    $('#normal').onclick = () => { if (modo !== 'consulta') largar(() => { desenha(); fechar(); }); else fechar(); };
+  }
+  const F10fora = (e) => { if (e.key === 'F10' && casa && casa.isConnected && document.activeElement !== casa) { e.preventDefault(); e.stopPropagation(); acao('sair'); } };
+  function abrir() {
+    if (casa) { casa.hidden = false; if (!casa.isConnected) document.body.append(casa); botao.hidden = true; document.documentElement.classList.add('tm-aberta'); return; }
+    casa = document.createElement('div'); casa.id = 'tela-menus'; raiz = casa.attachShadow({ mode: 'open' });
+    raiz.innerHTML = `<style>@@CSS@@</style><div class="app"><header class="topo"><i class="emb"></i><i class="nome" role="img" aria-label="América Elétrica"></i><button id="normal">Tela normal do Bling</button></header><nav class="menu" id="menu" aria-label="Menu principal"></nav><main id="main"></main><div class="lista" id="lista" hidden></div><dialog class="pq" id="pq"></dialog><dialog id="perg"></dialog><div class="aviso" id="aviso" role="status" hidden></div></div>`;
+    document.body.append(casa); document.documentElement.classList.add('tm-aberta'); botao.hidden = true; ligar(); desenha(); lerNomes().then(() => { if (tela === 'orc' && modo === 'consulta') desenha(); }, () => {});
+    document.addEventListener('keydown', F10fora, true);
+  }
+  function fechar() { casa.remove(); botao.hidden = false; document.documentElement.classList.remove('tm-aberta'); }
+  addEventListener('beforeunload', (e) => { if (modo !== 'consulta') { e.preventDefault(); e.returnValue = ''; } });
+
+  const css = document.createElement('style'); css.textContent = `@@FONTES@@
+html.tm-aberta,html.tm-aberta body{overflow:hidden!important}
+#tm-abrir{position:fixed;top:10px;right:150px;z-index:99971;width:auto;height:auto;margin:0;padding:7px 14px;border:2px solid #232527;border-radius:7px;background:#FFD56B;color:#232527;font:600 14px/20px "TM Poppins",system-ui,sans-serif;cursor:pointer}
+#tm-abrir[hidden]{display:none}`; document.head.append(css);
+  const botao = document.createElement('button'); botao.type = 'button'; botao.id = 'tm-abrir'; botao.title = 'Tela de menus ' + VERSAO; botao.textContent = 'Abrir a tela de menus'; botao.onclick = abrir; document.body.append(botao);
+  if (new URLSearchParams(location.search).has('menus') || location.hash === '#menus') abrir(); // atalho da área de trabalho já abre nela
+})();
