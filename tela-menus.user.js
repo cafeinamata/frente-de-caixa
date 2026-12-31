@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Tela de menus América
 // @namespace    americaeletrica-menus
-// @version      1.0.0-beta.6
+// @version      1.0.0-beta.7
 // @description  Orçamento, produtos e clientes com menus no alto, ligados ao Bling. Grava de verdade quando a pessoa clica em Gravar.
 // @match        https://www.bling.com.br/pdv.php*
 // @run-at       document-idle
@@ -11,7 +11,7 @@
 // Lê produtos, clientes, vendedores e propostas. Só grava depois do clique em Gravar.
 (function () {
   'use strict';
-  const VERSAO = '1.0.0-beta.6', LIMITE = 15000;
+  const VERSAO = '1.0.0-beta.7', LIMITE = 15000;
 
   // ================= Bling =================
   const LOGIN = 'O Bling pediu login de novo. Recarregue a página.';
@@ -86,7 +86,7 @@
 
   // ---------- propostas ----------
   const dec = (v, casas) => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: casas || 2, useGrouping: false }), din = (c) => dec(c / 100);
-  const cob = (x) => (x.d ? Math.round(Number((x.p * (100 - x.d) / 100).toPrecision(12))) : x.p), vezes = (p, q) => Math.round(Number((p * q).toPrecision(12))), tot = (x) => vezes(cob(x), x.q);
+  const comDesc = (p, d) => (d ? Math.round(Number((p * (100 - d) / 100).toPrecision(12))) : p), cob = (x) => x.v, descDe = (p, v) => (p > 0 && p !== v ? (p - v) / p * 100 : 0), vezes = (p, q) => Math.round(Number((p * q).toPrecision(12))), tot = (x) => vezes(cob(x), x.q);
   function contas(o) {
     const bruto = o.it.reduce((s, x) => s + vezes(x.p, x.q), 0), soma = o.it.reduce((s, x) => s + tot(x), 0), geral = Math.min(soma, o.geral || 0);
     return { bruto, soma, liq: soma - geral, desc: bruto - soma + geral };
@@ -96,7 +96,7 @@
     if (l.length !== 1) throw new Error('Não achei o cadastro "Consumidor Final" no Bling. Procure o cliente.');
     return { id: String(l[0].id), nome: 'Consumidor Final' };
   }
-  const listarPropostas = async (pagina) => ((await chamar('GET', '/propostas-comerciais/list?pagina=' + pagina + '&limite=100')).data || []).map((x) => ({ id: String(x.id), no: String(x.numeroProposta ?? x.numero ?? '').trim(), nome: texto(x.nome), data: texto(x.data), total: lerNum(x.totalOrcamento ?? x.total) }));
+  const listarPropostas = async (pagina) => ((await chamar('GET', '/propostas-comerciais/list?pagina=' + pagina + '&limite=100')).data || []).map((x) => ({ id: String(x.id), no: String(x.numeroProposta ?? x.numero ?? '').trim(), nome: texto(x.nome), data: texto(x.data), total: lerNum(x.totalOrcamento ?? x.total), virou: !!x.existeVenda && x.existeVenda !== 'N' && x.existeVenda !== '0' }));
   const COND = 'Pagamento combinado: ', ENTREGA = 'Entrega em domicílio.';
   // as telas dos balcões já escrevem a forma de pagamento assim, na primeira linha das observações
   function separaObs(t) {
@@ -105,17 +105,24 @@
     r.obs = r.obs.join('\n').trim(); return r;
   }
   const juntaObs = (o) => [o.cond && COND + o.cond, o.ent && ENTREGA, o.obs].filter(Boolean).join('\n');
+  // prazo de cada item: última linha da descrição detalhada, que o Bling guarda junto do item
+  const PRAZO = /(?:^|\r?\n|<br\s*\/?>)Prazo: ([^\r\n<]*)\s*$/;
+  function separaPrazo(t) { const s = String(t || ''), m = s.match(PRAZO); return m ? { z: texto(m[1]), det: s.slice(0, m.index) } : { z: '', det: s }; }
+  const juntaPrazo = (x) => [x.det, x.z && 'Prazo: ' + x.z].filter(Boolean).join('\n');
+  const eConsumidor = (o) => !o.cli.id || norm(o.cli.nome) === 'CONSUMIDOR FINAL';
+  // nome só digitado: a proposta fica no Consumidor Final e o nome vai em "aos cuidados de"
+  const atendido = (o) => (eConsumidor(o) && o.ac) || o.cli.nome || '';
   const dataBr = (s) => { const m = String(s || '').match(/^(\d{4})-(\d\d)-(\d\d)/); return m ? m[3] + '/' + m[2] + '/' + m[1] : texto(s); };
   const lerCru = async (id) => { const d = (await chamar('GET', '/propostas-comerciais/' + encodeURIComponent(id))).data; if (!d) throw new Error('O Bling não abriu o orçamento.'); return d; };
   // com desconto no produto, itens[].valor já vem com o desconto e itens[].total vem com ele aplicado outra vez: aqui vale sempre quantidade x valor
   async function lerProposta(id) {
     const d = await lerCru(id);
     const it = (d.itens || []).map((i) => {
-      const v = cent(lerNum(i.valor) || 0), lista = cent(lerNum(i.precoLista) || 0), p = lista > v ? lista : v; // "Tabela" só aparece maior quando houve desconto
-      return { id: String((i.produto && i.produto.id) || ''), c: texto(i.codigo || (i.produto && i.produto.codigo)), n: texto((i.produto && i.produto.descricao) || i.descricao), un: texto(i.unidade), q: lerNum(i.quantidade) || 0, p, d: p > v ? (p - v) / p * 100 : 0 };
+      const v = cent(lerNum(i.valor) || 0), lista = cent(lerNum(i.precoLista) || 0), p = lista > 0 ? lista : v, dp = separaPrazo(i.descricaoDetalhada);
+      return { id: String((i.produto && i.produto.id) || ''), c: texto(i.codigo || (i.produto && i.produto.codigo)), n: texto((i.produto && i.produto.descricao) || i.descricao), un: texto(i.unidade), q: lerNum(i.quantidade) || 0, p, v, z: dp.z, det: dp.det };
     });
     const o = { id: String(id), no: texto(d.numero), ven: { id: String((d.vendedor && d.vendedor.id) || ''), nome: texto(d.nomeVendedor || (d.vendedor && d.vendedor.nome)) }, data: dataBr(d.data), cli: { id: String((d.contato && d.contato.id) || ''), nome: texto(d.contato && d.contato.nome) },
-      val: texto(d.validade), sit: texto(d.situacao), it, geral: 0, ...separaObs(texto(d.observacoes)) };
+      ac: texto(d.contatoAc), val: texto(d.validade), sit: texto(d.situacao), it, geral: 0, ...separaObs(texto(d.observacoes)) };
     const desc = String(d.desconto ?? ''), soma = contas(o).soma, total = cent(lerNum(d.total));
     o.geral = /%/.test(desc) ? Math.round(soma * (lerNum(desc) || 0) / 100) : cent(lerNum(desc) || 0);
     o.difere = Number.isFinite(total) && total !== contas(o).liq ? total : null; // frete, impostos ou outra despesa que esta tela não mostra
@@ -123,7 +130,7 @@
     return o;
   }
   // tudo o que esta tela muda; se está diferente de quando abriu, alguém mexeu em outro lugar
-  const marcaDe = (d) => JSON.stringify([d.contato && d.contato.id, d.vendedor && d.vendedor.id, d.validade, d.total, d.desconto, d.observacoes, (d.itens || []).map((i) => [i.produto && i.produto.id, i.quantidade, i.valor])]);
+  const marcaDe = (d) => JSON.stringify([d.contato && d.contato.id, d.vendedor && d.vendedor.id, d.validade, d.total, d.desconto, d.observacoes, d.contatoAc || '', (d.itens || []).map((i) => [i.produto && i.produto.id, i.quantidade, i.valor, i.descricaoDetalhada || ''])]);
   // o que esta tela não sabe regravar não abre para alterar
   function travaDe(d, o) {
     const t = d.transporte || {};
@@ -137,10 +144,10 @@
     const t = contas(o).liq, l = (await chamar('GET', '/propostas-comerciais/list?pagina=1&limite=50')).data || [];
     return l.find((x) => Number(x.numeroProposta) >= o.tentativa && String(x.idContato) === o.cli.id && cent(lerNum(x.totalOrcamento)) === t);
   }
-  const itensDe = (o) => o.it.map((x) => ({ produto: { id: x.id, codigo: x.c, descricao: x.n }, unidade: x.un, quantidade: dec(x.q, 4), desconto: '0,00', valor: din(cob(x)), valorTotal: din(tot(x)), descricaoDetalhada: '', precoLista: din(x.p), aliquotaIPI: '0,00' }));
+  const itensDe = (o) => o.it.map((x) => ({ produto: { id: x.id, codigo: x.c, descricao: x.n }, unidade: x.un, quantidade: dec(x.q, 4), desconto: '0,00', valor: din(cob(x)), valorTotal: din(tot(x)), descricaoDetalhada: juntaPrazo(x), precoLista: din(x.p), aliquotaIPI: '0,00' }));
   function corpoProposta(o, mais) {
     const t = contas(o);
-    return { id: '0', data: '', texto: '', condicao: '', total: din(t.liq), desconto: din(t.soma - t.liq), totalProdutos: din(t.soma), observacoes: juntaObs(o), contatoAc: '', validade: o.val,
+    return { id: '0', data: '', texto: '', condicao: '', total: din(t.liq), desconto: din(t.soma - t.liq), totalProdutos: din(t.soma), observacoes: juntaObs(o), contatoAc: o.ac || '', validade: o.val,
       introducao: '', prazoEntrega: '', numero: '', numeroManual: '0', totalTexto: '0,00', dataProximoContato: '', observacaoInterna: '', garantia: '', outrasDespesas: '0,00',
       assinatura_responsavel: 'Departamento de vendas', assinatura_saudacao: 'Atenciosamente,', exibe_cond_gerais: 'N', idListaPreco: '0', modelo: 'O', nome_modelo: '', tipo_cond_comerc: 'N', tipo_orcamento: 'T',
       totalICMS: '0,00', totalIPI: '0,00', txt_cond_comerc: '', versao: 'A', ultima_versao: '', contato: { id: o.cli.id, nome: o.cli.nome }, loja: { id: '0', unidadeNegocio: { id: '0' } }, vendedor: { id: o.ven.id },
@@ -170,11 +177,11 @@
     if (cru.params && cru.params.existeVendaGerada) throw new Error('O orçamento ' + o.no + ' já virou venda no Bling e não muda mais.');
     const corpo = corpoProposta(o, { id: o.id, numero: String(cru.numero), data: texto(cru.data), ultima_versao: (cru.params && cru.params.versoesProposta && cru.params.versoesProposta.ultimaVersao) || '' });
     // o que esta tela não mostra continua como estava
-    for (const c of ['texto', 'condicao', 'contatoAc', 'introducao', 'prazoEntrega', 'dataProximoContato', 'garantia', 'assinatura_responsavel', 'assinatura_saudacao', 'exibe_cond_gerais', 'idListaPreco', 'modelo', 'nome_modelo', 'tipo_cond_comerc', 'tipo_orcamento', 'txt_cond_comerc', 'versao', 'loja', 'situacao', 'observacaoInterna']) if (cru[c] != null) corpo[c] = cru[c];
+    for (const c of ['texto', 'condicao', 'introducao', 'prazoEntrega', 'dataProximoContato', 'garantia', 'assinatura_responsavel', 'assinatura_saudacao', 'exibe_cond_gerais', 'idListaPreco', 'modelo', 'nome_modelo', 'tipo_cond_comerc', 'tipo_orcamento', 'txt_cond_comerc', 'versao', 'loja', 'situacao', 'observacaoInterna']) if (cru[c] != null) corpo[c] = cru[c];
     const velhos = [...(cru.itens || [])];
     for (const i of corpo.itens) {
       const k = velhos.findIndex((x) => x.produto && String(x.produto.id) === i.produto.id); if (k < 0) continue;
-      const [x] = velhos.splice(k, 1); if (x.descricaoDetalhada) i.descricaoDetalhada = x.descricaoDetalhada;
+      const [x] = velhos.splice(k, 1);
       if (cent(lerNum(x.valor)) === cent(lerNum(i.valor))) { if (x.desconto) i.desconto = x.desconto; if (x.precoLista) i.precoLista = x.precoLista; } // mesmo preço: o desconto mostrado na folha continua
     }
     o.tentou = true;
@@ -202,7 +209,7 @@
   function paraTela(d) {
     const t = d.tributacao || {}, e = d.estoque || {}, fs = Array.isArray(d.fornecedores) ? d.fornecedores : [], f = fs.find((x) => x.padrao) || fs[0] || {}, z = (v) => { const n = lerNum(v); return Number.isFinite(n) ? n : 0; };
     return { id: String(d.id), n: texto(d.nome), c: texto(d.codigo), gtin: texto(d.gtin), marca: texto(d.marca), un: texto(d.unidade), emb: z(d.itensPorCaixa), p: cent(z(d.preco)), cu: cent(z(f.precoCusto)), ncm: digitos(t.ncm), cest: digitos(t.cest), ori: String(t.origem ?? '0') || '0',
-      pb: z(d.pesoBruto), pl: z(d.pesoLiquido), min: z(e.minimo), max: z(e.maximo), loc: texto(e.localizacao), grupo: conserta(texto(d.categoria && d.categoria.descricao)), e: null, sit: texto(d.situacao) || 'A', fmt: texto(d.formato) || 'S', forn: texto(f.contato && f.contato.nome), trava: travaProduto(d) };
+      pb: z(d.pesoBruto), pl: z(d.pesoLiquido), min: z(e.minimo), max: z(e.maximo), loc: texto(e.localizacao), grupo: conserta(texto(d.categoria && d.categoria.descricao)), gid: Number(d.categoria && d.categoria.id) || 0, alt: fs.map((x) => ({ n: texto(x.contato && x.contato.nome), c: texto(x.codigo) })), e: null, sit: texto(d.situacao) || 'A', fmt: texto(d.formato) || 'S', forn: texto(f.contato && f.contato.nome), trava: travaProduto(d) };
   }
   // campos do cadastro do Bling que mudaram na tela
   function mudancas(novo, velho) {
@@ -241,7 +248,7 @@
     const l = [], ve = (a, d, c, nome) => { for (const k of Object.keys(a || {})) { if (nome === '' && /^(dataAlteracao|tags)$/.test(k)) continue; const v = c && c[k]; if (v !== undefined && (v === null || typeof v !== 'object')) continue; if (a[k] && typeof a[k] === 'object' && !Array.isArray(a[k])) ve(a[k], (d || {})[k], v, nome + k + '.'); else if (emOrdem(a[k]) !== emOrdem((d || {})[k])) l.push(nome + k); } };
     ve(antes, depois, corpo, ''); return l;
   }
-  const VAZIO = { id: '', n: '', c: '', gtin: '', marca: '', un: 'PC', emb: 0, p: 0, cu: 0, ncm: '', cest: '', ori: '0', pb: 0, pl: 0, min: 0, max: 0, loc: '', grupo: '', e: null, sit: 'A', fmt: 'S', forn: '' };
+  const VAZIO = { id: '', n: '', c: '', gtin: '', marca: '', un: 'PC', emb: 0, p: 0, cu: 0, ncm: '', cest: '', ori: '0', pb: 0, pl: 0, min: 0, max: 0, loc: '', grupo: '', gid: 0, alt: [], e: null, sit: 'A', fmt: 'S', forn: '' };
   const mesmoCodigo = async (c) => (await procurar('produtos', c)).find((x) => texto(x.codigo) === c);
   async function gravarProduto(novo, velho) {
     const corpo = mudancas(novo, velho || VAZIO), CAMPOS = ['n', 'c', 'gtin', 'marca', 'un', 'p', 'ncm'];
@@ -258,12 +265,27 @@
       try { await chamar('PUT', '/produtos/' + id, corpoProduto(cru, corpo)); } catch (e) { if (e.nada) throw e; throw new Error('O Bling não confirmou. Volte para Consulta e confira o produto antes de tentar de novo.'); }
     } else {
       novo.tentou = true; let r;
-      try { r = await chamar('POST', '/produtos', corpoProduto(null, { unidade: novo.un, ...corpo })); } catch (e) { if (e.nada) { delete novo.tentou; throw e; } throw new Error('O Bling não confirmou. Clique em Gravar de novo: antes de gravar, a tela confere se o produto já está lá.'); }
+      try { r = await chamar('POST', '/produtos', corpoProduto(null, { unidade: novo.un, ...(novo.gid ? { categoria: { id: novo.gid } } : {}), ...corpo })); } catch (e) { if (e.nada) { delete novo.tentou; throw e; } throw new Error('O Bling não confirmou. Clique em Gravar de novo: antes de gravar, a tela confere se o produto já está lá.'); }
       id = String((r && r.data && r.data.id) || (r && r.id) || '');
       if (!Number(id)) { const ja = await mesmoCodigo(novo.c); if (!ja) throw new Error('O Bling não confirmou o cadastro. Procure o produto antes de tentar de novo.'); id = String(ja.id); }
     }
     const depois = await lerProduto(id), g = paraTela(depois), fora = CAMPOS.filter((k) => g[k] !== novo[k]);
     return { id, fora, outros: cru ? mexeuEmOutro(cru, depois, corpo) : [] };
+  }
+
+  // NCM mais usado nos produtos da loja que começam com as mesmas palavras; sem parecido, o geral de material elétrico (os mesmos critérios dos balcões)
+  const NCM_PADRAO = '85369090';
+  async function sugerirNcm(id, nome) {
+    const pal = nome.split(/\s+/).filter(Boolean), vistos = new Set([String(id)]);
+    for (const q of [3, 2]) {
+      if (pal.length < q) continue;
+      const l = (await procurar('produtos', pal.slice(0, q).join(' '), { apenasVenda: 'S' })).filter((x) => !vistos.has(String(x.id))).slice(0, 8); l.forEach((x) => vistos.add(String(x.id)));
+      const ns = (await Promise.all(l.map((x) => lerProduto(x.id).then((d) => digitos(d.tributacao && d.tributacao.ncm), () => '')))).filter((n) => n.length === 8 && Number(n));
+      if (!ns.length) continue;
+      const conta = {}; for (const n of ns) conta[n] = (conta[n] || 0) + 1; const [n, k] = Object.entries(conta).sort((a, b) => b[1] - a[1])[0];
+      return { ncm: n, de: 'usado em ' + k + ' de ' + ns.length + ' produtos parecidos' };
+    }
+    return { ncm: NCM_PADRAO, de: 'é o geral de material elétrico, porque não achei produto parecido. Confira antes de gravar' };
   }
 
   // ---------- cadastro de cliente ----------
@@ -328,7 +350,7 @@
     orc: { l: [], i: -1, pag: 0, mais: true, atual: null }, prod: { l: [], i: -1, pag: -1, mais: true, atual: null, termo: '' }, cli: { l: [], i: -1, atual: null },
   };
   const MENUS = {
-    Movimento: [['Caixa Compartilhado', 'caixa'], ['Orçamento', 'doc', () => ir('orc')], ['Fechar o Caixa', 'conf'], 0, ['Captação de Movimento', 'caixa', 0, 1], ['Baixar Captação', 'caixa', 0, 1], 0, ['Movimento Geral', 'graf'], ['Relatórios de Vendas', 'graf'], 0, ['Cupons Fiscais Emitidos', 'doc']],
+    Movimento: [['Caixa Compartilhado', 'caixa'], ['Orçamento', 'doc', () => ir('orc')], ['Procurar Orçamento', 'lupa', () => { ir('orc'); if (tela === 'orc' && modo === 'consulta') esperaLivre(procOrc); }], ['Fechar o Caixa', 'conf'], 0, ['Captação de Movimento', 'caixa', 0, 1], ['Baixar Captação', 'caixa', 0, 1], 0, ['Movimento Geral', 'graf'], ['Relatórios de Vendas', 'graf'], 0, ['Cupons Fiscais Emitidos', 'doc']],
     Produtos: [['Cadastro de Produtos', 'caixa', () => ir('prod')], ['Grupos de Produtos', 'cad'], 0, ['Entrada de Produtos', 'baixo'], ['Saída de Produtos', 'cima', 0, 1], 0, ['Corrigir Preços-Manual', 'lapis'], ['Importar Dados Produtos', 'baixo', 0, 1], 0, ['Verificar Validade Promoções', 'conf', 0, 1], ['Inventário do Estoque', 'graf'], ['Estabelecer Saldo Mínimo', 'conf', 0, 1], ['Etiquetas Avulsas', 'cad'], 0, ['Pesquisa de Produtos', 'lupa', () => pesquisa('')]],
     Financeiro: [['Contas a Receber', 'doc', 0, 1], ['Contas Recebidas', 'doc', 0, 1], 0, ['Contas a Pagar', 'doc', 0, 1], ['Contas Pagas', 'doc', 0, 1]],
     Cadastros: [['Clientes', 'pes', () => ir('cli')], ['Funcionários', 'pes'], ['Fornecedores', 'caixa'], ['Filial', 'cad'], ['Formas de Pagamento', 'cad'], ['Fabricantes', 'caixa']],
@@ -336,6 +358,8 @@
     Fiscal: [['Natureza de Operação', 'cad'], ['Estados e ICMS', 'cad'], ['Difal', 'cad'], ['Transportadores', 'caixa'], ['Condições de Pagamento', 'cad'], ['Tabela IBGE', 'cad'], ['Tabela MVA', 'cad'], ['Emitir NFE', 'doc']],
   };
 
+  // a primeira abertura da tela ainda está buscando: a janela abre assim que ela terminar
+  const esperaLivre = (f, n = 0) => { if (!ocupado) f(); else if (n < 200) setTimeout(() => esperaLivre(f, n + 1), 100); };
   let tA;
   function avisa(t, erro) {
     const a = $('#aviso'), d = [...raiz.querySelectorAll('dialog[open]')].pop(); (d || $('.app')).append(a); // por cima da janela aberta
@@ -402,7 +426,7 @@
   function barra() {
     const ed = modo !== 'consulta', tem = !!L[tela].atual;
     const b = (a, n, ico, off, c = '') => `<button data-a="${a}" class="${c}" ${off ? 'disabled' : ''}>${ic(ico)}${n}</button>`, s = (a, n, ico) => `<button class="s" data-a="${a}" aria-label="${n}" title="${n}" ${ed || !tem ? 'disabled' : ''}>${ic(ico)}</button>`;
-    return `<div class="bot">${b('consulta', 'Consulta', 'cad', !ed, ed ? '' : 'on')}${b('inclusao', 'Inclusão', 'mais', ed, modo === 'inclusao' ? 'on' : '')}${b('alteracao', 'Alteração', 'lapis', ed || !tem, modo === 'alteracao' ? 'on' : '')}${b('exclusao', 'Exclusão', 'xis', ed || !tem)}${s('prim', 'Primeiro', 'cima')}${s('ant', 'Anterior', 'esq')}${s('prox', 'Próximo', 'dir')}${s('ult', 'Último', 'baixo')}${b('gravar', 'Gravar', 'disco', !ed, 'g')}${b('sair', 'Sair', 'porta')}</div>`;
+    return `<div class="bot">${b('consulta', 'Consulta', 'cad', !ed, ed ? '' : 'on')}${b('inclusao', 'Inclusão', 'mais', ed, modo === 'inclusao' ? 'on' : '')}${b('alteracao', 'Alteração', 'lapis', ed || !tem, modo === 'alteracao' ? 'on' : '')}${b('exclusao', 'Exclusão', 'xis', ed || !tem)}${s('prim', 'Primeiro', 'cima')}${s('ant', 'Anterior', 'esq')}${s('prox', 'Próximo', 'dir')}${s('ult', 'Último', 'baixo')}${b('gravar', 'Gravar', 'disco', !ed, 'g')}${tela === 'orc' ? b('procorc', 'Procurar', 'lupa', ed) : tela === 'prod' ? b('copiaprod', 'Copiar', 'cad', ed || !tem) : ''}${b('sair', 'Sair', 'porta')}</div>`;
   }
   const titulo = (t, m = []) => `<div class="tt"><h1>${t}</h1>${m.map((x) => `<button data-j="${x}" aria-expanded="false">${x}</button>`).join('')}<button class="x" data-a="sair" aria-label="Fechar">×</button></div>`;
   const campo = (id, n, v, w, ro = 1, x = '', mais = '') => `<label class="c ${x}" style="flex:${w}">${n}<input id="${id}" value="${esc(v)}" ${ro ? 'readonly' : ''} ${mais} autocomplete="off"></label>`;
@@ -416,14 +440,14 @@
   // ---------- Orçamento Balcão ----------
   const listaVend = []; // nomes já lidos, para desenhar sem esperar
   function orcTela() {
-    const o = cur || L.orc.atual || { no: '', data: '', ven: {}, cli: {}, cond: '', val: '', obs: '', ent: 0, it: [] }, ed = modo !== 'consulta', t = contas(o);
+    const o = cur || L.orc.atual || { no: '', data: '', ven: {}, cli: {}, ac: '', cond: '', val: '', obs: '', ent: 0, it: [] }, ed = modo !== 'consulta', t = contas(o);
     const vs = listaVend.some((v) => v.id === o.ven.id) || !o.ven.id ? listaVend : [...listaVend, { id: o.ven.id, nome: o.ven.nome || 'Vendedor ' + o.ven.id }];
-    const corpo = [() => `${ed ? `<div class="lanca lin" id="lanca">${campo('lp', 'Produto (código ou nome)', '', '1 1 260px', 0)}<button class="lupa" data-a="procprod" aria-label="Pesquisar produtos">${ic('lupa')}Procurar</button>${campo('lq', 'Qtd.', '1', '0 1 90px', 0, '', 'inputmode="decimal"')}${campo('lt', 'Tabela', '', '0 1 110px')}${campo('ld', 'Desc. %', '0', '0 1 90px', 0, '', 'inputmode="decimal"')}<button class="ok" data-a="lancar">${ic('conf')}Colocar</button><span class="est" id="est" role="status"></span></div>` : ''}
-<div class="grade"><table><thead><tr><th class="n">Item<th>Código<th>Descrição do Item<th class="n">Qtd.<th>Un.<th class="n">Tabela<th class="n d">Desc.%<th class="n">Cobrado<th class="n">Total${ed ? '<th>' : ''}</thead><tbody>${o.it.map((x, k) => `<tr><td class="n">${k + 1}<td>${esc(x.c)}<td>${esc(x.n)}<td class="n">${qt(x.q)}<td>${esc(x.un)}<td class="n">${rs(x.p)}<td class="n d">${br(x.d)}<td class="n">${rs(cob(x))}<td class="n t">${rs(tot(x))}${ed ? `<td><button data-r="${k}" aria-label="Tirar ${esc(x.n)}">Tirar</button>` : ''}`).join('')}</tbody></table>${o.it.length || !ed ? '' : '<p class="vazio">Nenhum produto ainda. Digite o código ou o nome acima e aperte Enter.</p>'}</div>`,
-    () => `<div class="lin">${campo('ocli', 'Cliente', o.cli.nome || (ed ? 'Consumidor Final' : ''), '1 1 320px')}${ed ? `<button class="lupa" data-a="proccli">${ic('pes')}Procurar cliente</button>${o.cli.id ? '<button class="lupa" data-a="semcli">Consumidor</button>' : ''}` : ''}</div><div class="lin">${campo('ocond', 'Cond. Pagto.', o.cond, '0 1 380px', !ed)}${campo('oval', 'Validade Proposta', o.val, '0 1 280px', !ed)}</div>`,
+    const corpo = [() => `${ed ? `<div class="lanca lin" id="lanca">${campo('lp', 'Produto (código ou nome)', '', '1 1 260px', 0)}<button class="lupa" data-a="procprod" aria-label="Pesquisar produtos">${ic('lupa')}Procurar</button>${campo('lq', 'Qtd.', '1', '0 1 90px', 0, '', 'inputmode="decimal"')}${campo('lt', 'Tabela', '', '0 1 110px')}${campo('ld', 'Desc. %', '0', '0 1 90px', 0, '', 'inputmode="decimal"')}${campo('lc', 'Cobrado', '', '0 1 110px', 0, '', 'inputmode="decimal"')}${campo('lz', 'Prazo', 'Imediato', '0 1 130px', 0, '', 'maxlength="40"')}<button class="ok" data-a="lancar">${ic('conf')}Colocar</button><span class="est" id="est" role="status"></span></div>` : ''}
+<div class="grade"><table><thead><tr><th class="n">Item<th>Código<th>Descrição do Item<th class="n">Qtd.<th>Un.<th class="n">Tabela<th class="n d">Desc.%<th class="n">Cobrado<th class="n">Total<th>Prazo${ed ? '<th>' : ''}</thead><tbody>${o.it.map((x, k) => `<tr><td class="n">${k + 1}<td>${esc(x.c)}<td>${esc(x.n)}<td class="n">${qt(x.q)}<td>${esc(x.un)}<td class="n">${rs(x.p)}<td class="n ${x.v > x.p ? 'ac' : 'd'}">${x.v > x.p ? '+' + br(-descDe(x.p, x.v)) + ' acima' : br(descDe(x.p, x.v))}<td class="n">${rs(cob(x))}<td class="n t">${rs(tot(x))}<td>${esc(x.z)}${ed ? `<td><button data-r="${k}" aria-label="Tirar ${esc(x.n)}">Tirar</button>` : ''}`).join('')}</tbody></table>${o.it.length || !ed ? '' : '<p class="vazio">Nenhum produto ainda. Digite o código ou o nome acima e aperte Enter.</p>'}</div>`,
+    () => `<div class="lin">${campo('ocli', 'Cliente', o.cli.nome || (ed ? 'Consumidor Final' : ''), '1 1 320px')}${ed ? `<button class="lupa" data-a="proccli">${ic('pes')}Procurar cliente</button>${o.cli.id ? '<button class="lupa" data-a="semcli">Consumidor</button>' : ''}` : ''}</div><div class="lin">${campo('ocond', 'Cond. Pagto.', o.cond, '0 1 380px', !ed, '', 'list="conds"')}<datalist id="conds">${['Dinheiro', 'PIX', 'Cartão Débito', 'Cartão Crédito', '28 dias'].map((x) => `<option value="${x}">`).join('')}</datalist>${campo('oval', 'Validade (dias)', o.val, '0 1 160px', !ed)}</div>`,
     () => `<textarea id="oobs" aria-label="Observações" ${ed ? '' : 'readonly'}>${esc(o.obs)}</textarea>`][aba]();
-    return titulo('Orçamento Balcão', ['Modo', 'Procurar', 'Imprimir']) + `<div class="corpo"><div class="lin">${campo('ono', 'Número', o.no || (ed ? 'Novo' : ''), '0 1 140px', 1, 'big')}<label class="c big" style="flex:0 1 280px">Atendente<select id="oat" ${ed ? '' : 'disabled'}><option value="">${ed ? 'Escolha' : ''}</option>${vs.map((v) => `<option value="${esc(v.id)}" ${v.id === o.ven.id ? 'selected' : ''}>${esc(v.nome)}</option>`).join('')}</select></label>${campo('oda', 'Data', o.data, '0 1 170px', 1, 'big')}<div class="c" style="flex:1 1 200px">Cliente Atendido<b style="font:600 18px/1.2 var(--tit);color:var(--tinta);min-height:44px;display:flex;align-items:center">${esc(o.cli.nome) || (ed ? 'Consumidor Final' : '')}</b></div></div>${abas(['Produtos Vendidos', 'Dados do Cliente', 'Observações'])}${corpo}</div>
-<div class="pe"><div class="cx"><small>Entrega Domicílio</small><span>${['Não', 'Sim'].map((n, k) => `<label><input type="radio" name="ent" value="${k}" ${Number(o.ent) === k ? 'checked' : ''} ${ed ? '' : 'disabled'}> ${n}</label>`).join('')}</span></div><div class="cx"><small>Itens</small><b>${o.it.length}</b></div><div class="cx"><small>Volumes</small><b>${qt(o.it.reduce((s, x) => s + x.q, 0))}</b></div><div class="cx"><small>Total Bruto</small><b>${rs(t.bruto)}</b></div><div class="cx"><small>Descontos</small><span>${ed ? '<input type="text" id="odesc" aria-label="Desconto em % para todos os itens" placeholder="%" inputmode="decimal"> ' : ''}<b class="d">${br(t.bruto ? t.desc / t.bruto * 100 : 0)}% &nbsp;${rs(t.desc)}</b></span></div><div class="cx liq"><small>Total Líquido</small><b>${rs(ed || o.difere == null ? t.liq : o.difere)}</b></div></div>${barra()}<div class="st"><span>${{ consulta: 'Consultando', inclusao: 'Incluindo orçamento novo', alteracao: 'Alterando' }[modo]}</span>${o.sit && !ed ? `<span>Situação: ${esc(o.sit)}</span>` : ''}${o.virou && !ed ? '<span>Já virou venda</span>' : ''}${ed && o.geral ? `<span>Tem ${rs(o.geral)} de desconto no total. Digitar um desconto em % troca os dois.</span>` : ''}${!ed && o.difere != null ? '<span>Tem frete, imposto ou outra despesa lançada no Bling.</span>' : ''}<span>F10 Sair</span></div>`;
+    return titulo('Orçamento Balcão', ['Modo', 'Procurar', 'Imprimir']) + `<div class="corpo"><div class="lin">${campo('ono', 'Número', o.no || (ed ? 'Novo' : ''), '0 1 140px', 1, 'big')}<label class="c big" style="flex:0 1 280px">Atendente<select id="oat" ${ed ? '' : 'disabled'}><option value="">${ed ? 'Escolha' : ''}</option>${vs.map((v) => `<option value="${esc(v.id)}" ${v.id === o.ven.id ? 'selected' : ''}>${esc(v.nome)}</option>`).join('')}</select></label>${campo('oda', 'Data', o.data, '0 1 170px', 1, 'big')}${campo('oac', ed && eConsumidor(o) ? 'Cliente Atendido (pode só digitar o nome)' : 'Cliente Atendido', ed && eConsumidor(o) ? o.ac : atendido(o), '1 1 260px', !(ed && eConsumidor(o)), 'big', 'placeholder="' + (ed ? 'Consumidor Final' : '') + '" maxlength="80"')}${ed ? `<button class="lupa" data-a="proccli">${ic('pes')}Do cadastro</button>` : ''}</div>${abas(['Produtos Vendidos', 'Dados do Cliente', 'Observações'])}${corpo}</div>
+<div class="pe"><div class="cx"><small>Entrega Domicílio</small><span>${['Não', 'Sim'].map((n, k) => `<label><input type="radio" name="ent" value="${k}" ${Number(o.ent) === k ? 'checked' : ''} ${ed ? '' : 'disabled'}> ${n}</label>`).join('')}</span></div><div class="cx"><small>Itens</small><b>${o.it.length}</b></div><div class="cx"><small>Volumes</small><b>${qt(o.it.reduce((s, x) => s + x.q, 0))}</b></div><div class="cx"><small>Total Bruto</small><b>${rs(t.bruto)}</b></div><div class="cx"><small>${t.desc < 0 ? 'Acima da tabela' : 'Descontos'}</small><span>${ed ? '<input type="text" id="odesc" aria-label="Desconto em % para todos os itens" placeholder="%" inputmode="decimal"> ' : ''}<b class="${t.desc < 0 ? 'ac' : 'd'}">${t.desc < 0 ? '+' : ''}${br(t.bruto ? Math.abs(t.desc) / t.bruto * 100 : 0)}% &nbsp;${t.desc < 0 ? '+' : ''}${rs(Math.abs(t.desc))}</b></span></div><div class="cx liq"><small>Total Líquido</small><b>${rs(ed || o.difere == null ? t.liq : o.difere)}</b></div></div>${barra()}<div class="st"><span>${{ consulta: 'Consultando', inclusao: 'Incluindo orçamento novo', alteracao: 'Alterando' }[modo]}</span>${o.sit && !ed ? `<span>Situação: ${esc(o.sit)}</span>` : ''}${o.virou && !ed ? '<span>Já virou venda</span>' : ''}${ed && o.geral ? `<span>Tem ${rs(o.geral)} de desconto no total. Digitar um desconto em % troca os dois.</span>` : ''}${!ed && o.difere != null ? '<span>Tem frete, imposto ou outra despesa lançada no Bling.</span>' : ''}<span>F10 Sair</span></div>`;
   }
   let escolhido = null, buscando = 0;
   async function poe(p) { // preço e estoque são sempre os de agora
@@ -431,7 +455,7 @@
     const meu = ++buscando; escolhido = null; $('#lp').value = p.c || p.n; estoque('Buscando o preço…');
     let d; try { d = await detalhes(p.id); } catch (e) { if (meu === buscando && $('#lp')) { estoque(''); avisa(e.message, true); } return; }
     if (meu !== buscando || !$('#lp')) return;
-    escolhido = { ...d, c: d.c || p.c || '' }; $('#lp').value = d.c || d.n; $('#lt').value = rs(d.p); // o nome vai na linha de baixo
+    escolhido = { ...d, c: d.c || p.c || '' }; $('#lp').value = d.c || d.n; $('#lt').value = $('#lc').value = rs(d.p); $('#ld').value = '0'; // o nome vai na linha de baixo
     estoque(d.n + '. ' + (d.e == null ? 'O Bling não mostrou o estoque.' : d.e > 0 ? 'Estoque: ' + qt(d.e) + ' ' + d.un : 'Sem estoque no Bling (' + qt(d.e) + ').'), d.e != null && d.e <= 0);
     $('#lq').focus(); $('#lq').select();
   }
@@ -447,22 +471,27 @@
   }
   function lancar() {
     if (!valeEscolhido()) { achaProd(); return; }
-    const q = num($('#lq').value), dt = $('#ld').value.trim(), d = dt ? num(dt) : 0;
-    if (!(q > 0)) { avisa('Digite a quantidade.', true); return; } if (!(d >= 0 && d < 100)) { avisa('O desconto precisa ficar entre 0 e 99%.', true); return; }
+    const q = num($('#lq').value), v = cent(num($('#lc').value));
+    if (!(q > 0)) { avisa('Digite a quantidade.', true); return; }
     if (!(escolhido.p > 0)) { avisa('Este produto está sem preço no Bling. Coloque o preço no cadastro antes.', true); return; }
-    guarda(); cur.it.push({ id: escolhido.id, c: escolhido.c, n: escolhido.n, un: escolhido.un, q, p: escolhido.p, d }); escolhido = null; buscando++; desenha(); $('#lp').focus();
+    if (!(v > 0)) { avisa('Confira o preço cobrado.', true); $('#lc').focus(); return; }
+    guarda(); cur.it.push({ id: escolhido.id, c: escolhido.c, n: escolhido.n, un: escolhido.un, q, p: escolhido.p, v, z: $('#lz').value.trim(), det: '' }); escolhido = null; buscando++; desenha(); $('#lp').focus();
     const g = $('.grade'); g.scrollTop = g.scrollHeight;
   }
 
   // ---------- Cadastro de Produtos ----------
+  const NOME_CAMPO = { n: 'Nome', c: 'Código', gtin: 'Código de barras', marca: 'Fabricante', un: 'Unidade', emb: 'Embalagem', p: 'Venda', ncm: 'NCM', cest: 'CEST', ori: 'Origem', pb: 'Peso bruto', pl: 'Peso líquido', min: 'Estoque mínimo', max: 'Estoque máximo', loc: 'Localização', sit: 'Situação' };
+  const diferencas = (a, b) => Object.keys(NOME_CAMPO).filter((k) => a[k] !== b[k]).map((k) => { const m = (v) => (k === 'p' ? rs(v) : k === 'ncm' ? fmtNcm(v) || v : typeof v === 'number' ? qt(v) : v) || 'vazio'; return NOME_CAMPO[k] + ': de ' + m(b[k]) + ' para ' + m(a[k]); });
   const mb = (x) => (x.cu > 0 ? (x.p / x.cu - 1) * 100 : null);
   const rad = (id, t, l, v, ro, c = '') => `<fieldset class="${c}"><legend>${t}</legend>${l.map(([k, n]) => `<label><input type="radio" name="${id}" value="${k}" ${String(v) === k ? 'checked' : ''} ${ro ? 'disabled' : ''}>${n}</label>`).join('')}</fieldset>`;
   const ORIGEM = [['0', '0-Nacional'], ['1', '1-Importado - Importação Direta'], ['2', '2-Importado - Comprado no Mercado Interno']];
   function prodTela() {
     const x = cur || L.prod.atual || { ...VAZIO, un: '' }, ro = modo === 'consulta', m = mb(x), f = (k, n, w, v = x[k], r = ro, c = '', a = '') => campo('q_' + k, n, v, w, r, c, a);
     const org = ORIGEM.some(([k]) => k === x.ori) ? ORIGEM : [...ORIGEM, [x.ori, x.ori + '-Outra origem']], num2 = 'inputmode="decimal"';
+    const temNcm = digitos(x.ncm).length === 8, pronto = x.id || !ro ? `<div class="pronto ${temNcm ? 'sim' : ''}" role="status"><b>${temNcm ? 'Pronto para a nota' : 'Falta o NCM'}</b><span>${temNcm ? 'NCM preenchido.' : 'Sem ele a nota não sai.'}</span>${temNcm ? '' : `<button class="lupa" data-a="sugncm">${ic('lupa')}Sugerir um NCM</button>`}</div>` : '';
+    const alt = (x.alt || []).length ? `<div class="grade"><table><thead><tr><th>Fornecedor<th>Código no fornecedor</thead><tbody>${x.alt.map((y) => `<tr><td>${esc(y.n)}<td>${esc(y.c)}`).join('')}</tbody></table></div>` : '<p class="vazio">Nenhum fornecedor neste produto.</p>';
     const nfe = `<div class="lin">${f('ncm', 'Classificação Fiscal/NCM', '0 1 190px', fmtNcm(x.ncm) || x.ncm)}${f('cest', 'CEST', '0 1 120px')}${f('un', 'Unidade p/NFE', '0 1 120px')}${f('pb', 'Peso Bruto', '0 1 120px', br(x.pb, 3), ro, '', num2)}${f('pl', 'Peso Líquido', '0 1 120px', br(x.pl, 3), ro, '', num2)}</div><div class="duo"><div>${rad('q_ori', 'Origem', org, x.ori, ro, 'col')}</div><div class="sit"><label>Estoque mínimo<input id="q_min" value="${qt(x.min)}" ${ro ? 'readonly' : ''} ${num2}></label><label>Estoque máximo<input id="q_max" value="${qt(x.max)}" ${ro ? 'readonly' : ''} ${num2}></label><label>Localização<input id="q_loc" value="${esc(x.loc)}" ${ro ? 'readonly' : ''} style="width:150px"></label></div><div><b class="rot">Posição de Estoque</b><div class="grade" style="min-height:90px"><table><thead><tr><th>Filial<th class="n">Estoque<th class="n">Mínimo</thead><tbody>${x.id ? `<tr><td>001<td class="n e">${x.e == null ? '' : qt(x.e)}<td class="n">${qt(x.min)}` : ''}</tbody></table></div></div></div>`;
-    return titulo('Cadastro de Produtos', ['Modo', 'Procurar']) + `<div class="corpo prod"><div class="abas"><button aria-selected="true" class="pri">Detalhes do Produto</button><button data-a="procurarprod" class="pri" ${ro ? '' : 'disabled'}>Procurar</button></div><div class="lin">${f('c', 'Produto', '0 1 190px', x.c, ro, 'big')}${f('n', 'Nome', '3 1 340px', x.n, ro, '', 'maxlength="120"')}${f('gtin', 'Cod.Barras', '1 1 180px', x.gtin, ro, 'bar')}</div><div class="lin">${f('grupo', 'Grupo', '1 1 200px', x.grupo, 1)}${f('marca', 'Fabricante', '2 1 260px')}${f('emb', 'Embalagem Fábrica', '0 1 160px', qt(x.emb), ro, '', num2)}${rad('q_sit', 'Situação', [['A', 'Ativo'], ['I', 'Inativo']], x.sit, ro || modo === 'inclusao')}</div><div class="lin preco">${f('cu', 'Custo', '0 1 130px', x.cu ? rs(x.cu) : '', 1)}${campo('q_mb', 'MB %', m == null ? '' : br(m, 3), '0 1 120px', ro || m == null, '', num2)}${f('p', 'Venda', '0 1 150px', rs(x.p), ro, 'big', num2)}<span class="ult">${x.cu ? (x.forn ? 'Custo do fornecedor ' + esc(x.forn) : '') : x.id ? 'Este produto está sem custo no Bling.' : ''}</span></div>${abas(['Informações para NFE'])}${nfe}</div>${barra()}`;
+    return titulo('Cadastro de Produtos', ['Modo', 'Procurar']) + `<div class="corpo prod"><div class="abas"><button aria-selected="true" class="pri">Detalhes do Produto</button><button data-a="procurarprod" class="pri" ${ro ? '' : 'disabled'}>Procurar</button></div><div class="lin">${f('c', 'Produto', '0 1 190px', x.c, ro, 'big')}${f('n', 'Nome', '3 1 340px', x.n, ro, '', 'maxlength="120"')}${f('gtin', 'Cod.Barras', '1 1 180px', x.gtin, ro, 'bar')}</div><div class="lin">${f('grupo', 'Grupo', '1 1 200px', x.grupo, 1)}${f('marca', 'Fabricante', '2 1 260px')}${f('emb', 'Embalagem Fábrica', '0 1 160px', qt(x.emb), ro, '', num2)}${rad('q_sit', 'Situação', [['A', 'Ativo'], ['I', 'Inativo']], x.sit, ro || modo === 'inclusao')}</div><div class="lin preco">${f('cu', 'Custo', '0 1 130px', x.cu ? rs(x.cu) : '', 1)}${campo('q_mb', 'MB %', m == null ? '' : br(m, 3), '0 1 120px', ro || m == null, '', num2)}${f('p', 'Venda', '0 1 150px', rs(x.p), ro, 'big', num2)}<span class="ult">${x.cu ? (x.forn ? 'Custo do fornecedor ' + esc(x.forn) : '') : x.id ? 'Este produto está sem custo no Bling.' : ''}</span></div>${abas(['Informações para NFE', 'Informações RT', 'Códigos Alternativos', 'Compras'])}${[nfe + pronto, '<p class="vazio">No Bling, CST IBS/CBS e cClassTrib ficam na natureza de operação, não no produto.</p>', alt, '<p class="vazio">Ainda não ligada. Veja em Produtos, Entrada de Produtos.</p>'][aba]}</div>${barra()}`;
   }
   const lerLivre = (id) => { const e = $('#q_' + id); return e && e.value !== e.defaultValue ? e.value.trim() : undefined; }; // campo não mexido fica como o Bling mandou
   function guardaProd() {
@@ -501,7 +530,7 @@
 
   function guarda() {
     if (!cur) return; const g = (id, k) => { const e = $('#' + id); if (e) cur[k] = e.value.trim(); };
-    if (tela === 'orc') { g('ocond', 'cond'); g('oval', 'val'); g('oobs', 'obs'); const s = $('#oat'); cur.ven = { id: s.value, nome: s.value ? s.selectedOptions[0].textContent : '' }; cur.ent = Number(($('[name=ent]:checked') || { value: 0 }).value); }
+    if (tela === 'orc') { if (eConsumidor(cur)) g('oac', 'ac'); g('ocond', 'cond'); g('oval', 'val'); g('oobs', 'obs'); const s = $('#oat'); cur.ven = { id: s.value, nome: s.value ? s.selectedOptions[0].textContent : '' }; cur.ent = Number(($('[name=ent]:checked') || { value: 0 }).value); }
     if (tela === 'prod') guardaProd();
     if (tela === 'cli') for (const k of grava()) g('k_' + k, k);
   }
@@ -556,12 +585,49 @@
     $('#pqi').focus(); roda();
   }
   const procCli = (f) => escolhe('Procurar Cliente', ['Nome', 'CPF/CNPJ'], 'Nome, CPF ou CNPJ', async (t) => (t.length < 2 ? { msg: 'Digite pelo menos 2 letras.' } : { l: (await procurar('contatos', t)).map((c) => ({ id: String(c.id), nome: texto(c.value || c.label), cols: [texto(c.value || c.label), texto(c.cnpj)] })) }), f);
-  const procOrc = () => escolhe('Procurar Orçamento', ['Número', 'Data', 'Cliente', 'Total'], 'Número ou nome do cliente', async (t) => {
-    const p = norm(t), acha = () => L.orc.l.filter((o) => !p || o.no === t || norm(o.nome).includes(p) || o.no.startsWith(t));
-    if (!L.orc.l.length) await maisOrc();
-    for (let k = 0; k < 3 && p && !acha().length && L.orc.mais; k++) await maisOrc(); // olha até 300 orçamentos a mais
-    return { l: acha().reverse().slice(0, 200).map((o) => ({ id: o.id, cols: [o.no, dataBr(o.data), o.nome, Number.isFinite(o.total) ? br(o.total) : ''] })) };
-  }, (x) => { L.orc.i = L.orc.l.findIndex((o) => o.id === x.id); comEspera('Abrindo o orçamento…', mostra); });
+  // Procurar Orçamento: a lista em cima e os itens do escolhido embaixo, antes de abrir
+  let poC = 3;
+  const PO = [['Número', '2740', (o) => o.no], ['Data', '30/12/2026', (o) => dataBr(o.data)], ['Valor', '856,00', (o) => (Number.isFinite(o.total) ? br(o.total) + ' ' + dec(o.total) : '')], ['Nome', 'Parte do nome', (o) => o.nome]];
+  function procOrc() {
+    if (ocupado || modo !== 'consulta') return; poC = Math.min(poC, PO.length - 1);
+    let l = [], k = 0, v = 0, vi = 0, tb, item = null; const lidos = new Map();
+    const d = janela(`${cabeca('Procurar Orçamento')}<div class="corpo"><div class="lin"><div class="por" role="group" aria-label="Procurar por">${PO.map((c, i) => `<button data-c="${i}">${c[0]}</button>`).join('')}</div><label class="c" style="flex:1 1 240px"><span id="pot"></span><input id="pqi" autocomplete="off"></label></div><div class="grade" id="pqg" style="flex:1.3"></div><b class="rot" id="pon"></b><div class="grade" id="poi"></div></div><div class="bot"><button data-o="abre" class="g">${ic('conf')}Abrir</button><button data-o="copia">${ic('mais')}Copiar para um novo</button><button data-o="imp">${ic('imp')}Imprimir A4</button><button id="pqs">${ic('porta')}Sair</button></div>`), g = $('#pqg');
+    const itens = async () => {
+      const x = l[k], meu = ++vi; item = null; for (const b of d.querySelectorAll('[data-o]')) b.disabled = !x; $('#pon').textContent = x ? 'Itens do orçamento ' + x.no : ''; $('#poi').innerHTML = ''; if (!x) return;
+      await new Promise((ok) => setTimeout(ok, 150)); if (meu !== vi || !$('#poi')) return; // andando rápido com as setas não pergunta ao Bling a cada linha
+      let o = lidos.get(x.id); if (!o) { $('#poi').innerHTML = '<p class="vazio" role="status">Buscando os itens…</p>'; try { o = await lerProposta(x.id); lidos.set(x.id, o); } catch (e) { if (meu === vi && $('#poi')) $('#poi').innerHTML = `<p class="vazio">${esc(e.message)}</p>`; return; } }
+      if (meu !== vi || !$('#poi')) return; item = o; if (!o.cli.nome) o.cli.nome = x.nome;
+      $('#pon').textContent = 'Itens do orçamento ' + x.no + ', ' + (atendido(o) || x.nome);
+      $('#poi').innerHTML = `<table><thead><tr><th class="n">Item<th>Código<th>Descrição<th class="n">Qtd.<th>Un.<th class="n">Cobrado<th class="n">Total<th>Prazo</thead><tbody>${o.it.map((y, i) => `<tr><td class="n">${i + 1}<td>${esc(y.c)}<td>${esc(y.n)}<td class="n">${qt(y.q)}<td>${esc(y.un)}<td class="n">${rs(cob(y))}<td class="n t">${rs(tot(y))}<td>${esc(y.z)}`).join('')}</tbody></table>`;
+    };
+    const pinta = (msg) => { g.innerHTML = msg ? `<p class="vazio" role="status">${esc(msg)}</p>` : `<table><thead><tr><th>Número<th>Data<th>Cliente<th>Situação<th class="n">Total</thead><tbody>${l.map((x, i) => `<tr data-p="${i}" class="${i === k ? 'sel' : ''}" style="cursor:pointer"><td>${esc(x.no)}<td>${esc(dataBr(x.data))}<td>${esc(x.nome)}<td>${x.virou ? '<b class="ok">Virou venda</b>' : 'Em aberto'}<td class="n t">${Number.isFinite(x.total) ? br(x.total) : ''}`).join('')}</tbody></table>${l.length ? '' : '<p class="vazio">Nada encontrado.</p>'}`; const s = g.querySelector('.sel'); if (s) s.scrollIntoView({ block: 'nearest' }); };
+    const roda = async () => {
+      const meu = ++v, t = norm($('#pqi').value); l = []; pinta('Procurando…'); itens();
+      const acha = () => L.orc.l.filter((o) => !t || norm(PO[poC][2](o)).includes(t));
+      try { if (!L.orc.l.length) await maisOrc(); for (let n = 0; n < 3 && t && meu === v && !acha().length && L.orc.mais; n++) await maisOrc(); } catch (e) { if (meu === v && $('#pqg')) pinta(e.message); return; } // olha até 300 orçamentos a mais
+      if (meu !== v || !$('#pqg')) return; l = acha().reverse().slice(0, 200); k = 0; pinta(); itens();
+    };
+    const campoPor = (c) => { poC = c; for (const b of d.querySelectorAll('[data-c]')) { const on = Number(b.dataset.c) === c; b.className = on ? 'on' : ''; b.setAttribute('aria-pressed', on); } $('#pot').textContent = 'Procurar por ' + PO[c][0].toLowerCase(); $('#pqi').placeholder = PO[c][1]; $('#pqi').value = ''; $('#pqi').focus(); roda(); };
+    const fazer = async (q) => {
+      const x = l[k]; if (!x) return;
+      if (q === 'abre') { d.close(); aba = 0; L.orc.i = L.orc.l.findIndex((o) => o.id === x.id); comEspera('Abrindo o orçamento…', mostra); return; }
+      if (q === 'imp') { d.close(); comEspera('Preparando a folha…', () => imprimir(x.id)); return; }
+      d.close(); await comEspera('Copiando…', async () => {
+        const o = item && item.id === x.id ? item : await lerProposta(x.id); if (o.it.some((y) => !Number(y.id))) throw new Error('Este orçamento tem produto sem cadastro e não dá para copiar.');
+        await lerNomes(); if (!o.cli.nome) o.cli.nome = x.nome;
+        const ven = listaVend.find((y) => y.id === lembrado()) || listaVend.find((y) => y.id === o.ven.id);
+        modo = 'inclusao'; aba = 0; base = null; escolhido = null; buscando++;
+        cur = { id: '', no: '', ven: ven ? { ...ven } : { id: '', nome: '' }, data: hoje(), cli: { ...o.cli }, ac: o.ac, cond: o.cond, val: /^[1-9]\d{0,2}$/.test(o.val) && Number(o.val) <= 365 ? o.val : '10', obs: o.obs, ent: o.ent, geral: o.geral, it: structuredClone(o.it) }; desenha(); $('#lp').focus();
+        avisa('Cópia do orçamento ' + x.no + ', com os preços dele. Confira antes de gravar.');
+      });
+    };
+    $('#pqi').oninput = () => { clearTimeout(tb); v++; tb = setTimeout(roda, 300); };
+    d.onkeydown = (e) => { if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && l.length) { e.preventDefault(); k = Math.max(0, Math.min(l.length - 1, k + (e.key === 'ArrowDown' ? 1 : -1))); pinta(); itens(); } if (e.key === 'Enter' && e.target.id === 'pqi') { e.preventDefault(); fazer('abre'); } };
+    g.onclick = (e) => { const r = e.target.closest('[data-p]'); if (!r) return; const n = Number(r.dataset.p); if (n === k && e.detail > 1) { fazer('abre'); return; } k = n; pinta(); itens(); };
+    for (const b of d.querySelectorAll('[data-c]')) b.onclick = () => campoPor(Number(b.dataset.c));
+    for (const b of d.querySelectorAll('[data-o]')) b.onclick = () => fazer(b.dataset.o);
+    campoPor(poC);
+  }
   const procCadCli = () => procCli((x, l, i) => { Object.assign(L.cli, { l, i, atual: null }); comEspera('Abrindo o cadastro…', mostra); });
 
   // ---------- botões de baixo ----------
@@ -575,7 +641,7 @@
     if (a === 'inclusao') {
       if (tela === 'orc' && !listaVend.length) { await comEspera('Buscando os atendentes no Bling…', lerNomes); if (!listaVend.length) return; }
       modo = a; aba = 0; base = null; escolhido = null; buscando++;
-      if (tela === 'orc') { const v = listaVend.find((x) => x.id === lembrado()); cur = { id: '', no: '', ven: v ? { ...v } : { id: '', nome: '' }, data: hoje(), cli: { id: '', nome: '' }, cond: '', val: '', obs: '', ent: 0, geral: 0, it: [] }; desenha(); $('#lp').focus(); }
+      if (tela === 'orc') { const v = listaVend.find((x) => x.id === lembrado()); cur = { id: '', no: '', ven: v ? { ...v } : { id: '', nome: '' }, data: hoje(), cli: { id: '', nome: '' }, ac: '', cond: '', val: '10', obs: '', ent: 0, geral: 0, it: [] }; desenha(); $('#lp').focus(); }
       if (tela === 'prod') { cur = { ...VAZIO }; desenha(); $('#q_c').focus(); }
       if (tela === 'cli') { cur = { nome: '' }; desenha(); $('#k_nome').focus(); }
       return;
@@ -602,8 +668,16 @@
     if (a === 'procurarcli') { procCadCli(); return; }
     if (a === 'procprod') { pesquisa(valeEscolhido() ? '' : digitado()); return; }
     if (a === 'lancar') { lancar(); return; }
-    if (a === 'proccli') { procCli((x) => { guarda(); cur.cli = { id: x.id, nome: x.nome }; desenha(); }); return; }
-    if (a === 'semcli') { guarda(); cur.cli = { id: '', nome: '' }; desenha(); }
+    if (a === 'proccli') { procCli((x) => { guarda(); cur.cli = { id: x.id, nome: x.nome }; cur.ac = ''; desenha(); }); return; }
+    if (a === 'semcli') { guarda(); cur.cli = { id: '', nome: '' }; cur.ac = ''; desenha(); return; }
+    if (a === 'procorc') { procOrc(); return; }
+    if (a === 'copiaprod') { const x = L.prod.atual; if (!x || modo !== 'consulta') return; modo = 'inclusao'; aba = 0; base = null; cur = { ...x, id: '', c: '', gtin: '', cu: 0, forn: '', alt: [], e: null, sit: 'A', fmt: 'S', trava: '' }; desenha(); $('#q_c').focus(); avisa('Cópia pronta. Digite o código novo e acerte o nome.'); return; }
+    if (a === 'sugncm') {
+      if (modo === 'consulta') await acao('alteracao'); if (modo === 'consulta' || tela !== 'prod') return; // o motivo já apareceu na tela
+      guarda(); const alvo = cur; if (!alvo.n) { avisa('Digite o nome do produto antes.', true); return; }
+      const g = await comEspera('Olhando produtos parecidos…', () => sugerirNcm(alvo.id, alvo.n)); if (!g || cur !== alvo) return;
+      cur.ncm = g.ncm; aba = 0; desenha(); avisa('NCM ' + fmtNcm(g.ncm) + ': ' + g.de + '. Só vale depois de Gravar.');
+    }
   }
   async function gravar(mesmoAssim) {
     if (modo === 'consulta' || ocupado) return; guarda();
@@ -611,16 +685,19 @@
       if ($('#lp') && digitado()) { avisa('Falta clicar em Colocar no produto que você digitou.', true); return; }
       if (!cur.it.length) { avisa('Coloque pelo menos um produto.', true); return; }
       if (!cur.ven.id) { avisa('Escolha o atendente.', true); $('#oat').focus(); return; }
+      // os balcões só abrem para mudar com a validade em dias; a que já veio do Bling e não foi mexida continua
+      if (!(modo === 'alteracao' && cur.val === L.orc.atual.val) && !(/^\d{1,3}$/.test(cur.val) && Number(cur.val) >= 1 && Number(cur.val) <= 365)) { aba = 1; desenha(); avisa('A validade é em dias, de 1 a 365.', true); $('#oval').focus(); return; }
       const alterando = modo === 'alteracao', id = await comEspera('Gravando no Bling…', () => (alterando ? alterarProposta(cur) : incluirProposta(cur))); if (!id) return;
       if (!alterando) try { localStorage.setItem(LEMBRA, cur.ven.id); } catch (e) { /* só não lembra */ }
       Object.assign(L.orc, { l: [], i: -1, pag: 0, mais: true, atual: { ...cur, id } }); modo = 'consulta'; cur = null; aba = 0; desenha();
       await comEspera('Conferindo no Bling…', async () => { await maisOrc(); L.orc.i = L.orc.l.findIndex((o) => o.id === id); L.orc.atual = await lerProposta(id); desenha(); });
-      const o = L.orc.atual; if (o.no && o.marca) pergunta('Orçamento ' + o.no + (alterando ? ' alterado' : ' gravado'), 'Total de R$ ' + rs(contas(o).liq) + '. Quer imprimir agora?', 'Imprimir', imprimeAtual, 'Agora não'); else avisa('Orçamento gravado no Bling.');
+      const o = L.orc.atual; if (o.no && o.marca) gravado(o, alterando); else avisa('Orçamento gravado no Bling.');
       return;
     }
     if (tela === 'prod') {
       const p = problemaProd(cur); if (p) { avisa(p[0], true); const e = $(p[1]); if (e) e.focus(); return; }
-      if (base && base.p !== cur.p && !mesmoAssim) { pergunta('Mudar o preço?', `${cur.n}: de R$ ${rs(base.p)} para R$ ${rs(cur.p)}. Vale para a loja toda.`, 'Mudar', () => gravar(true)); return; }
+      const dif = base ? diferencas(cur, base) : [];
+      if (dif.length && !mesmoAssim) { if (cur.p !== base.p) dif.push('O preço vale para a loja toda.'); if (cur.cu > 0 && cur.p < cur.cu) dif.push('Atenção: a venda está abaixo do custo.'); pergunta('Conferir antes de gravar', cur.n + '\n' + dif.join('\n'), 'Gravar', () => gravar(true), 'Voltar'); return; }
       const novo = modo === 'inclusao', r = await comEspera('Gravando no Bling…', () => gravarProduto(cur, base)); if (!r) return;
       modo = 'consulta'; const feito = cur; cur = base = null;
       if (novo) { L.prod.l.push({ id: r.id }); L.prod.i = L.prod.l.length - 1; } L.prod.atual = { ...feito, id: r.id }; desenha();
@@ -645,6 +722,11 @@
     }
     modo = 'consulta'; Object.assign(L.cli, { l: [{ id: r.id }], i: 0, atual: { ...cur, id: r.id } }); cur = null; desenha(); await comEspera('Conferindo no Bling…', mostra); avisa('Cliente cadastrado no Bling.');
   }
+  function gravado(o, alterando) {
+    pergunta('Orçamento ' + o.no + (alterando ? ' alterado' : ' gravado'), (atendido(o) || 'Consumidor Final') + '. Total de R$ ' + rs(contas(o).liq) + '. O que fazer agora?', 'Imprimir A4', imprimeAtual, 'Só fechar');
+    const d = document.createElement('div'), x = (t, f) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => { $('#perg').close(); f(); }; d.append(b); };
+    d.style.marginTop = '10px'; x('Notas no Bling', () => naoTem('Emitir NFE')); x('Novo orçamento', () => acao('inclusao')); $('#perg .perg').append(d);
+  }
   const imprimeAtual = () => { const o = L.orc.atual; if (o && modo === 'consulta') comEspera('Preparando a folha…', () => imprimir(o.id)); else avisa('Grave o orçamento antes de imprimir.', true); };
   async function lerNomes() { const l = await lerVendedores(); listaVend.splice(0, listaVend.length, ...l); }
 
@@ -668,14 +750,16 @@
     });
     m.addEventListener('keydown', (e) => { // o leitor de código termina com Enter
       if (e.key !== 'Enter') return; const id = e.target.id;
-      if (id === 'lp') { e.preventDefault(); achaProd(); } if (id === 'lq') { e.preventDefault(); $('#ld').focus(); $('#ld').select(); } if (id === 'ld') { e.preventDefault(); lancar(); } if (id === 'odesc') { e.preventDefault(); e.target.blur(); }
+      if (id === 'lp') { e.preventDefault(); achaProd(); } if (id === 'lq') { e.preventDefault(); $('#ld').focus(); $('#ld').select(); } if (id === 'ld') { e.preventDefault(); $('#lc').focus(); $('#lc').select(); } if (id === 'lc' || id === 'lz') { e.preventDefault(); lancar(); } if (id === 'odesc') { e.preventDefault(); e.target.blur(); }
     });
     m.addEventListener('input', (e) => {
       if (!cur) return; const id = e.target.id;
+      if (id === 'ld' && valeEscolhido()) { const v = e.target.value.trim() ? num(e.target.value) : 0; $('#lc').value = v < 100 ? rs(comDesc(escolhido.p, v)) : ''; }
+      if (id === 'lc' && valeEscolhido()) { const v = cent(num(e.target.value)); $('#ld').value = v > 0 ? br(descDe(escolhido.p, v)) : ''; }
       if (id === 'q_mb') { const v = num(e.target.value); if (Number.isFinite(v)) $('#q_p').value = rs(Math.round(cur.cu * (1 + v / 100))); }
       if (id === 'q_p' && cur.cu > 0) { const v = num(e.target.value); $('#q_mb').value = Number.isFinite(v) ? br((cent(v) / cur.cu - 1) * 100, 3) : ''; }
     });
-    m.addEventListener('change', (e) => { if (e.target.id !== 'odesc' || !cur) return; const t = e.target.value.trim(), d = t ? num(t) : 0; if (!(d >= 0 && d < 100)) { avisa('O desconto precisa ficar entre 0 e 99%.', true); return; } guarda(); for (const x of cur.it) x.d = d; cur.geral = 0; desenha(); }); // troca também o desconto dado no total
+    m.addEventListener('change', (e) => { if (e.target.id !== 'odesc' || !cur) return; const t = e.target.value.trim(), d = t ? num(t) : 0; if (!(d >= 0 && d < 100)) { avisa('O desconto precisa ficar entre 0 e 99%.', true); return; } guarda(); for (const x of cur.it) x.v = comDesc(x.p, d); cur.geral = 0; desenha(); }); // troca também o desconto dado no total
     // atalhos do Bling não disparam por baixo; F10 sai, como no sistema atual
     casa.addEventListener('keydown', (e) => {
       if (e.key === 'F10') { e.preventDefault(); const p = [...raiz.querySelectorAll('dialog[open]')].pop(); if (p) p.close(); else acao('sair'); } if (e.key === 'Escape') fecha(); if (e.key !== 'F5' && e.key !== 'F11') e.stopPropagation();
@@ -790,6 +874,11 @@ input[type=radio]{accent-color:var(--verm);width:18px;height:18px;vertical-align
 .lanca .est{flex:1 1 100%;font-size:14px;color:var(--suave);min-height:20px;margin-top:-4px}
 .lanca .est.falta{color:#8A4B00}
 .perg p{overflow-wrap:anywhere}.perg button[disabled]{opacity:.5}
+
+.ac{color:#7A4300;font-weight:700}.ok{color:#1F6B34}.perg p{white-space:pre-line}
+.pronto{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;background:#FFF1C9;border-radius:8px;padding:5px 12px;min-height:46px;font-size:15px}.pronto b{color:#7A4300}.pronto.sim{background:#E7F3EA}.pronto.sim b{color:#1F6B34}.pronto .lupa{margin-left:auto;height:36px}
+.por{display:flex;flex-wrap:wrap;gap:6px}.por button{min-height:44px;padding:0 14px;border:1px solid #8D9398;border-radius:7px;background:#fff}.por .on{background:var(--preto);border-color:var(--preto);color:#fff}
+.bot button{padding:0 11px}.pq{height:min(740px,92dvh)}
 </style><div class="app"><header class="topo"><i class="emb"></i><i class="nome" role="img" aria-label="América Elétrica"></i><button id="normal">Tela normal do Bling</button></header><nav class="menu" id="menu" aria-label="Menu principal"></nav><main id="main"></main><div class="lista" id="lista" hidden></div><dialog class="pq" id="pq"></dialog><dialog id="perg"></dialog><div class="aviso" id="aviso" role="status" hidden></div></div>`;
     document.body.append(casa); document.documentElement.classList.add('tm-aberta'); botao.hidden = true; ligar(); desenha(); lerNomes().then(() => { if (tela === 'orc' && modo === 'consulta') desenha(); }, () => {});
     document.addEventListener('keydown', F10fora, true);
