@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Tela de menus América
 // @namespace    americaeletrica-menus
-// @version      1.0.0-beta.5
+// @version      1.0.0-beta.6
 // @description  Orçamento, produtos e clientes com menus no alto, ligados ao Bling. Grava de verdade quando a pessoa clica em Gravar.
 // @match        https://www.bling.com.br/pdv.php*
 // @run-at       document-idle
@@ -11,7 +11,7 @@
 // Lê produtos, clientes, vendedores e propostas. Só grava depois do clique em Gravar.
 (function () {
   'use strict';
-  const VERSAO = '1.0.0-beta.5', LIMITE = 15000;
+  const VERSAO = '1.0.0-beta.6', LIMITE = 15000;
 
   // ================= Bling =================
   const LOGIN = 'O Bling pediu login de novo. Recarregue a página.';
@@ -805,5 +805,13 @@ html.tm-aberta,html.tm-aberta body{overflow:hidden!important}
   const botao = document.createElement('button'); botao.type = 'button'; botao.id = 'tm-abrir'; botao.title = 'Tela de menus ' + VERSAO; botao.textContent = 'Abrir a tela de menus'; botao.onclick = abrir; document.body.append(botao);
   // O atalho da área de trabalho abre o Bling numa janela só dele, sem abas. Ali a tela abre sozinha,
   // mesmo quando o Bling pede login antes e perde o final do endereço.
-  if (new URLSearchParams(location.search).has('menus') || location.hash === '#menus' || matchMedia('(display-mode: standalone)').matches) abrir();
+  // O Chrome chama a janela de "Instalar página como app" de minimal-ui quando o site não se declara aplicativo (visto nos balcões).
+  // Em tela cheia (F11) ele deixa de dizer que é essa janela, por isso fica anotado só nela.
+  const JANELA = 'tm-janela', soJanela = matchMedia('(display-mode: minimal-ui), (display-mode: standalone), (display-mode: window-controls-overlay)');
+  function janelaPropria() {
+    let propria = soJanela.matches || !!(window.toolbar && window.toolbar.visible === false);
+    try { if (propria) sessionStorage.setItem(JANELA, '1'); else propria = sessionStorage.getItem(JANELA) === '1'; } catch (e) { /* sem storage */ }
+    return propria;
+  }
+  if (new URLSearchParams(location.search).has('menus') || location.hash === '#menus' || janelaPropria()) abrir();
 })();
