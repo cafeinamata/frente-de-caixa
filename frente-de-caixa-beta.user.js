@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.41
+// @version      4.0.0-beta.42
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -2895,7 +2895,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.41', el = AE.el;
+  const VERSAO = '4.0.0-beta.42', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
@@ -3378,8 +3378,18 @@ body:has(.ae-app) #ae-pdv-barra{display:none!important}
 #ae-guia button{width:auto;height:auto;min-height:0;margin-top:0;margin-left:0;margin-bottom:0;text-transform:none;letter-spacing:normal;float:none}
 `; document.head.append(css);
   const barra = el('div', { id: 'ae-beta-barra' }), selo = 'beta ' + VERSAO.split('beta.')[1];
+  // Nome e ícone da América na janela enquanto a tela nova está aberta: é o que o Chrome usa ao criar o atalho.
+  let doBling = null;
+  function rosto(sim) {
+    if (!sim) { if (doBling) { doBling.l.remove(); document.head.append(...doBling.i); document.title = doBling.t; doBling = null; } return; }
+    const png = (css.textContent.match(/\.am-emb i\{[^}]*?url\((data:image\/png;base64,[^)]+)\)/) || [])[1]; if (doBling || !png) return;
+    const l = el('link', { rel: 'icon', type: 'image/png', href: png }); l.setAttribute('sizes', '240x240');
+    doBling = { t: document.title, i: [...document.querySelectorAll('link[rel~="icon"]')], l };
+    doBling.i.forEach((x) => x.remove()); document.head.append(l); document.title = 'América Elétrica';
+  }
   function abrir() {
     if (document.querySelector('.ae-app')) return;
+    rosto(true);
     const guia = document.getElementById('ae-guia'); if (guia) [...guia.querySelectorAll('button')].find((b) => b.textContent === 'Fechar').click();
     mostrarMenu(false); barra.hidden = true; AE.ajudaDesligada = false;
     AE.iniciar(document.body, { telaNormal: fechar, selo }); AE.historico(true); // página inteira: menu e pedidos do Bling voltam ao fechar
@@ -3387,7 +3397,7 @@ body:has(.ae-app) #ae-pdv-barra{display:none!important}
   }
   function fechar() {
     if (AE.fecharAjuda) AE.fecharAjuda();
-    AE.historico(false);
+    AE.historico(false); rosto(false);
     document.querySelectorAll('.ae-app, .ae-foco').forEach((x) => x.remove());
     barra.hidden = false; AE.ajudaDesligada = true;
   }
@@ -3444,4 +3454,10 @@ body:has(.ae-app) #ae-pdv-barra{display:none!important}
   menu.append(el('button', { type: 'button', id: 'ae-beta-raio-x', title: 'Mostra o que falta na tela e baixa um arquivo com os nomes dos campos da tela, sem valores nem dados de clientes', onclick: () => { mostrarMenu(false); AE.raioX(); } }, 'Raio-X com passo a passo (para o suporte)'));
   document.body.append(barra);
   try { const v = Number(sessionStorage.getItem(VOLTA)); if (v && /pdv\.php/.test(location.pathname)) { if (Date.now() - v < 600000) esperarCaixa(true); else sessionStorage.removeItem(VOLTA); } } catch (e) { /* sem storage */ }
+  // Atalho da área de trabalho (Alisson, 31/12): abre o Bling numa janela só dele, sem abas, e ali a tela nova entra sozinha, também depois do login.
+  // Em tela cheia (F11) o Chrome não diz mais que é essa janela; por isso fica anotado. Nas abas comuns nada muda: segue pelo botão BETA.
+  const JANELA = 'ae-beta-janela';
+  let propria = matchMedia('(display-mode: standalone)').matches;
+  try { if (propria) sessionStorage.setItem(JANELA, '1'); else propria = sessionStorage.getItem(JANELA) === '1'; } catch (e) { /* sem storage */ }
+  if (propria && /pdv\.php/.test(location.pathname) && !document.getElementById('ae-beta-espera')) abrir();
 })();
