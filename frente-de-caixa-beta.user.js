@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.42
+// @version      4.0.0-beta.43
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -2895,7 +2895,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.42', el = AE.el;
+  const VERSAO = '4.0.0-beta.43', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
@@ -3457,7 +3457,13 @@ body:has(.ae-app) #ae-pdv-barra{display:none!important}
   // Atalho da área de trabalho (Alisson, 31/12): abre o Bling numa janela só dele, sem abas, e ali a tela nova entra sozinha, também depois do login.
   // Em tela cheia (F11) o Chrome não diz mais que é essa janela; por isso fica anotado. Nas abas comuns nada muda: segue pelo botão BETA.
   const JANELA = 'ae-beta-janela';
-  let propria = matchMedia('(display-mode: standalone)').matches;
-  try { if (propria) sessionStorage.setItem(JANELA, '1'); else propria = sessionStorage.getItem(JANELA) === '1'; } catch (e) { /* sem storage */ }
-  if (propria && /pdv\.php/.test(location.pathname) && !document.getElementById('ae-beta-espera')) abrir();
+  // O Chrome chama a janela de "Instalar página como app" de minimal-ui quando o site não se declara aplicativo, que é o caso do Bling (visto no ALI NEW).
+  const janela = matchMedia('(display-mode: minimal-ui), (display-mode: standalone), (display-mode: window-controls-overlay)');
+  function entrar() {
+    let propria = janela.matches || !!(window.toolbar && window.toolbar.visible === false); // sem barra de abas também é a janela do atalho
+    try { if (propria) sessionStorage.setItem(JANELA, '1'); else propria = sessionStorage.getItem(JANELA) === '1'; } catch (e) { /* sem storage */ }
+    if (propria && /pdv\.php/.test(location.pathname) && !document.getElementById('ae-beta-espera')) abrir();
+  }
+  entrar();
+  if (!document.querySelector('.ae-app')) janela.addEventListener('change', (e) => { if (e.matches) entrar(); }, { once: true });
 })();
