@@ -2,7 +2,7 @@
 // Lê produtos, clientes, vendedores e propostas e notas. Só grava depois do clique em Gravar.
 (function () {
   'use strict';
-  const VERSAO = '1.0.0-beta.8', LIMITE = 15000;
+  const VERSAO = '1.0.0-beta.9', LIMITE = 15000;
 
   // ================= Bling =================
   const LOGIN = 'O Bling pediu login de novo. Recarregue a página.';
@@ -621,6 +621,7 @@
     const f = faltaCli(n.cli), s = n.it.findIndex((x) => digitos(x.ncm).length !== 8);
     return [[!f.length, f.length ? 'Destinatário: ' + f.join(', ') : 'Cliente do cadastro, com CPF ou CNPJ e endereço'], [s < 0, s < 0 ? 'Todos os produtos têm NCM' : 'Item ' + (s + 1) + ' está sem NCM', s], [!!n.forma && diasCertos(n.dias), n.forma && diasCertos(n.dias) ? 'Pagamento: ' + n.forma : 'Pagamento, na aba Duplicatas']];
   }
+  const docBonito = (d) => { const x = digitos(d || ''); return x.length === 14 ? x.replace(/^(..)(...)(...)(....)(..)$/, '$1.$2.$3/$4-$5') : x.length === 11 ? x.replace(/^(...)(...)(...)(..)$/, '$1.$2.$3-$4') : d || ''; };
   const linhaConf = ([k, x]) => `<b class="${k ? 'ok' : 'd'}">${k ? 'Certo' : 'Falta'}</b><span>${esc(x)}</span>`;
   const podeEnviar = (n) => n && [1, 4].includes(n.sit), autorizada = (n) => n && [5, 6, 7].includes(n.sit);
   function nfTela() {
@@ -637,7 +638,7 @@
     const lado = ed ? `<h2>Antes de gravar</h2>${cf.map((c, k) => `<p id="nf${k}">${linhaConf(c)}</p>`).join('')}${cf[1][0] ? '' : `<button class="lupa" data-a="nfncm">${ic('lupa')}Sugerir o NCM</button>`}${n.parecida ? `<p class="alerta">Atenção: já existe a venda ${esc(n.parecida)} para este cliente, com o mesmo valor. Confira se não é a mesma.</p>` : ''}<p class="dica">${n.venda ? 'O pedido de venda ' + esc(n.venda.no) + ' já existe e será usado.' : 'Gravar cria o pedido de venda e a nota no Bling.'} Gravar não envia.</p>`
       : `<h2>${esc(SIT_NF[n.sit] || 'Situação ' + n.sit)}</h2><p class="dica">${podeEnviar(n) ? 'Confira os dados. Enviar abre a janela do Bling, onde você confirma.' : autorizada(n) ? 'Esta nota já foi para a Sefaz.' : ''}</p>${podeEnviar(n) ? `<button class="lupa env" data-a="nfenviar">${ic('conf')}Enviar para a Sefaz</button><button class="lupa" data-a="nfabre">${ic('lapis')}Alterar no Bling</button>` : ''}${n.pdf && autorizada(n) ? `<button class="lupa" data-a="nfdanfe">${ic('imp')}Abrir o DANFE</button>` : ''}`;
     const soma = (k) => it.reduce((x, y) => x + (y[k] || 0), 0), cx = (r, v) => `<div class="cx"><small>${r}</small><b>${v}</b></div>`;
-    return cab + `<div class="corpo nf"><div class="lin">${campo('nno', 'Número', ed ? 'Nova' : n.no, '0 1 110px')}${campo('nse', 'Série', ed ? '2' : n.serie, '0 1 60px')}${campo('nda', 'Emissão', ed ? hoje() : dataBr(n.data) + ' ' + n.data.slice(11, 16), '0 1 165px')}${campo('nna', 'Natureza de Operação', ed ? 'Venda (a padrão do Bling)' : cfops ? 'CFOP ' + cfops : '', '0 1 230px')}${campo('nde', 'Destinatário', n.cli.nome || (ed && atendido(o) ? 'Falta escolher: ' + atendido(o) : ''), '1 1 260px')}${campo('ndo', 'CPF/CNPJ', n.cli.doc || '', '0 1 180px')}${ed ? `<button class="lupa" data-a="nfcli">${ic('pes')}Do cadastro</button>` : ''}</div>
+    return cab + `<div class="corpo nf"><div class="lin">${campo('nno', 'Número', ed ? 'Nova' : n.no, '0 1 110px')}${campo('nse', 'Série', ed ? '2' : n.serie, '0 1 60px')}${campo('nda', 'Emissão', ed ? hoje() : dataBr(n.data) + ' ' + n.data.slice(11, 16), '0 1 165px')}${campo('nna', 'Natureza de Operação', ed ? 'Venda (a padrão do Bling)' : cfops ? 'CFOP ' + cfops : '', '0 1 230px')}${campo('nde', 'Destinatário', n.cli.nome || (ed && atendido(o) ? 'Falta escolher: ' + atendido(o) : ''), '1 1 260px')}${campo('ndo', 'CPF/CNPJ', docBonito(n.cli.doc), '0 1 190px')}${ed ? `<button class="lupa" data-a="nfcli">${ic('pes')}Do cadastro</button>` : ''}</div>
 <div class="nfd"><div class="nfe">${abas(['Produtos', 'Duplicatas', 'Transportador/Obs', 'Eventos da Nota'])}${corpo}</div><aside aria-label="Conferência da nota">${lado}</aside></div></div>
 <div class="pe">${ed ? cx('Orçamento', esc(o.no)) + cx('Itens', it.length) + cx('Total dos Produtos', rs(t.soma)) + cx('Desconto', rs(t.soma - t.liq)) + cx('Impostos', 'O Bling calcula') : cx('ICMS', rs(soma('icms'))) + cx('Frete', rs(n.frete)) + cx('Itens', it.length) + cx('Total dos Produtos', rs(n.prod))}<div class="cx liq"><small>Total da Nota</small><b>${rs(ed ? t.liq : n.total)}</b></div></div><div class="st"><span>${ed ? 'Nota nova, puxada do orçamento ' + esc(o.no) : 'Consultando'}</span><span>F10 Sair</span></div>`;
   }

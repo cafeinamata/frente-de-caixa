@@ -104,3 +104,4 @@ input[type=radio]{accent-color:var(--verm);width:18px;height:18px;vertical-align
 .dica{font-size:14px;color:var(--suave)}.alerta{background:#FFF1C9;border-radius:7px;padding:8px 10px;color:#5E3600}.nf aside .lupa{justify-content:center;flex:none}.nf .env{background:var(--verm);border-color:var(--verm)}.lupa:disabled{background:#E9EBEC;border-color:var(--linha);color:#6B7176;cursor:default}
 @media(max-width:900px){.nfd{flex-direction:column}.nf aside{flex:none}}
 .bot .g:hover:not(:disabled){background:#B50E14;border-color:#B50E14}
+.pq{width:min(1500px,95vw);max-width:95vw}.nfe .grade td:nth-child(3){white-space:normal}
