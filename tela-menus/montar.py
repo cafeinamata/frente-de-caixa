@@ -12,7 +12,7 @@ cab = f'''// ==UserScript==
 // @name         Tela de menus América
 // @namespace    americaeletrica-menus
 // @version      {v}
-// @description  Orçamento, produtos e clientes com menus no alto, ligados ao Bling. Grava de verdade quando a pessoa clica em Gravar.
+// @description  Orçamento, nota fiscal, produtos e clientes com menus no alto, ligados ao Bling. Grava de verdade quando a pessoa clica em Gravar.
 // @match        https://www.bling.com.br/pdv.php*
 // @run-at       document-idle
 // @grant        none
