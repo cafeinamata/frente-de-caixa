@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BETA Frente de Caixa América (só teste, não grava)
 // @namespace    americaeletrica-beta
-// @version      4.0.0-beta.43
+// @version      4.0.0-beta.44
 // @description  Telas novas do balcão. Valem de verdade: o pedido vai em aberto para o caixa e a proposta é salva no Bling. Só gera NFC-e quando a pessoa clica em Gerar NFC-e. Funciona ao lado do script 3.0.3.
 // @match        https://www.bling.com.br/pdv.php*
 // @match        https://www.bling.com.br/orcamentos.php*
@@ -2895,7 +2895,7 @@ em{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:4px;backgr
 // Buscas, proposta e pedido são reais. O pedido fica em aberto para o caixa, ou já sai com a NFC-e se a pessoa pedir.
 (function () {
   'use strict';
-  const VERSAO = '4.0.0-beta.43', el = AE.el;
+  const VERSAO = '4.0.0-beta.44', el = AE.el;
   AE.ajudaDesligada = true; // F1 só vale com o beta aberto
 
   const css = document.createElement('style'); css.id = 'ae-beta-css'; css.textContent = `
@@ -3407,18 +3407,37 @@ body:has(.ae-app) #ae-pdv-barra{display:none!important}
   function semCaixa() { // se não der para ler, não atrapalha: o envio confere de novo
     try { const c = (typeof store !== 'undefined' ? store : window.store).getConfigs(); return !Number(c.idControleCaixa) || !Number(c.idLojaControleCaixa); } catch (e) { return false; }
   }
+  // A janela "Selecione uma loja" do Bling. Quando ela diz que o caixa já está aberto, o Ok só confirma, e a tela nova clica sozinha (Alisson, 31/12).
+  // Sem esse recado, o Ok abriria um caixa novo com o troco: aí quem decide é a pessoa.
+  const avista = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  function janelaDaLoja() {
+    const botao = [...document.querySelectorAll('button, a, input[type=button], input[type=submit]')].find((b) => {
+      if (!/^ok$/i.test((b.value || b.textContent || '').trim()) || !avista(b) || b.closest('.ae-app, #ae-beta-espera')) return false;
+      let c = b.parentElement; while (c && c !== document.body && !/selecione uma loja/i.test(c.textContent)) c = c.parentElement;
+      return !!c && c !== document.body && (b.aeJanela = c);
+    });
+    if (!botao) return null;
+    const recado = [...botao.aeJanela.querySelectorAll('*')].filter((e) => /caixa[^.]*já está aberto/i.test(e.textContent)).pop();
+    return { botao, aberto: avista(recado) && !botao.disabled };
+  }
   let olhando = 0, voltando = 0;
   function vigiarCaixa() {
     clearInterval(olhando);
-    let vezes = 0, dispensado = false, antes = '';
+    let vezes = 0, dispensado = false, antes = '', clicou = 0;
     olhando = setInterval(() => {
       const app = document.querySelector('.ae-app'); if (!app) { clearInterval(olhando); return; }
       if (AE.atual === 'inicio' && antes !== 'inicio') dispensado = false; // cliente novo: avisa de novo
       antes = AE.atual;
       vezes = semCaixa() ? vezes + 1 : 0;
       const q = app.querySelector('.ae-semcaixa');
-      if (!vezes) { if (q) tirar(app); return; }
-      if (vezes > 1 && !q && !dispensado && !AE.historicoAberto() && !document.querySelector('.ae-foco') && !app.querySelector('#t3-nota') && !app.querySelector('#ae-avancar:disabled')) avisarCaixa(app, () => { dispensado = true; tirar(app); });
+      if (!vezes) { if (clicou) { clicou = 0; try { sessionStorage.removeItem(VOLTA); } catch (e) { /* sem storage */ } } if (q) tirar(app); return; }
+      const loja = janelaDaLoja();
+      if (loja && loja.aberto && !clicou && vezes > 1) {
+        clicou = vezes; try { sessionStorage.setItem(VOLTA, String(Date.now())); } catch (e) { /* sem storage */ } // se o Bling recarregar a página, a tela nova volta
+        loja.botao.click(); return;
+      }
+      const limite = clicou ? clicou + 8 : loja && !loja.aberto ? 3 : 6; // dá tempo de o Bling mostrar a janela e de confirmar
+      if (vezes > limite && !q && !dispensado && !AE.historicoAberto() && !document.querySelector('.ae-foco') && !app.querySelector('#t3-nota') && !app.querySelector('#ae-avancar:disabled')) avisarCaixa(app, () => { dispensado = true; tirar(app); });
     }, 1000);
   }
   function tirar(app) { app.querySelector('.ae-semcaixa').remove(); AE.historico(true); [...app.children].forEach((x) => { x.inert = false; }); const c = app.querySelector('#t2-busca, input'); if (c) c.focus(); }
