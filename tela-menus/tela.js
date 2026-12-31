@@ -2,7 +2,7 @@
 // Lê produtos, clientes, vendedores e propostas. Só grava depois do clique em Gravar.
 (function () {
   'use strict';
-  const VERSAO = '1.0.0-beta.4', LIMITE = 15000;
+  const VERSAO = '1.0.0-beta.5', LIMITE = 15000;
 
   // ================= Bling =================
   const LOGIN = 'O Bling pediu login de novo. Recarregue a página.';
@@ -674,14 +674,22 @@
     $('#normal').onclick = () => { if (modo !== 'consulta') largar(() => { desenha(); fechar(); }); else fechar(); };
   }
   const F10fora = (e) => { if (e.key === 'F10' && casa && casa.isConnected && document.activeElement !== casa) { e.preventDefault(); e.stopPropagation(); acao('sair'); } };
+  // nome e ícone da América na janela, no lugar dos do Bling, enquanto a tela está aberta
+  let doBling = null;
+  function rosto() {
+    if (doBling) return; doBling = { t: document.title, i: [...document.querySelectorAll('link[rel~="icon"]')] };
+    const l = document.createElement('link'); l.rel = 'icon'; l.type = 'image/png'; l.setAttribute('sizes', '@@TAM@@'); l.href = '@@ICONE@@'; doBling.i.forEach((x) => x.remove()); document.head.append(l); doBling.l = l; document.title = 'América Elétrica';
+  }
+  function semRosto() { if (!doBling) return; doBling.l.remove(); document.head.append(...doBling.i); document.title = doBling.t; doBling = null; }
   function abrir() {
+    rosto();
     if (casa) { casa.hidden = false; if (!casa.isConnected) document.body.append(casa); botao.hidden = true; document.documentElement.classList.add('tm-aberta'); return; }
     casa = document.createElement('div'); casa.id = 'tela-menus'; raiz = casa.attachShadow({ mode: 'open' });
     raiz.innerHTML = `<style>@@CSS@@</style><div class="app"><header class="topo"><i class="emb"></i><i class="nome" role="img" aria-label="América Elétrica"></i><button id="normal">Tela normal do Bling</button></header><nav class="menu" id="menu" aria-label="Menu principal"></nav><main id="main"></main><div class="lista" id="lista" hidden></div><dialog class="pq" id="pq"></dialog><dialog id="perg"></dialog><div class="aviso" id="aviso" role="status" hidden></div></div>`;
     document.body.append(casa); document.documentElement.classList.add('tm-aberta'); botao.hidden = true; ligar(); desenha(); lerNomes().then(() => { if (tela === 'orc' && modo === 'consulta') desenha(); }, () => {});
     document.addEventListener('keydown', F10fora, true);
   }
-  function fechar() { casa.remove(); botao.hidden = false; document.documentElement.classList.remove('tm-aberta'); }
+  function fechar() { semRosto(); casa.remove(); botao.hidden = false; document.documentElement.classList.remove('tm-aberta'); }
   addEventListener('beforeunload', (e) => { if (modo !== 'consulta') { e.preventDefault(); e.returnValue = ''; } });
 
   const css = document.createElement('style'); css.textContent = `@@FONTES@@
@@ -689,5 +697,7 @@ html.tm-aberta,html.tm-aberta body{overflow:hidden!important}
 #tm-abrir{position:fixed;top:10px;right:150px;z-index:99971;width:auto;height:auto;margin:0;padding:7px 14px;border:2px solid #232527;border-radius:7px;background:#FFD56B;color:#232527;font:600 14px/20px "TM Poppins",system-ui,sans-serif;cursor:pointer}
 #tm-abrir[hidden]{display:none}`; document.head.append(css);
   const botao = document.createElement('button'); botao.type = 'button'; botao.id = 'tm-abrir'; botao.title = 'Tela de menus ' + VERSAO; botao.textContent = 'Abrir a tela de menus'; botao.onclick = abrir; document.body.append(botao);
-  if (new URLSearchParams(location.search).has('menus') || location.hash === '#menus') abrir(); // atalho da área de trabalho já abre nela
+  // O atalho da área de trabalho abre o Bling numa janela só dele, sem abas. Ali a tela abre sozinha,
+  // mesmo quando o Bling pede login antes e perde o final do endereço.
+  if (new URLSearchParams(location.search).has('menus') || location.hash === '#menus' || matchMedia('(display-mode: standalone)').matches) abrir();
 })();

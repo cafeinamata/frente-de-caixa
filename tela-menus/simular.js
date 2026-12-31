@@ -34,7 +34,7 @@ const P=Array.from({length:130},(_,i)=>({id:1000+i,nome:i===5?'<img src=x onerro
   window.FetchAPI=async({url,settings})=>{const r=await fetch(url,{method:settings.method,body:settings.body&&JSON.stringify(settings.body)});let body=null;try{body=await r.json()}catch(e){}const x={ok:r.ok,status:r.status,body};if(!r.ok)throw x;return x}},P);
  await pg.addScriptTag({content:fs.readFileSync(ARQ,'utf8')});
  const foto=n=>FOTOS&&pg.screenshot({path:path.join(FOTOS,n+'.png')}),t=s=>pg.innerText(s),pronto=()=>pg.waitForSelector('.espera',{state:'detached'}),av=()=>t('#aviso'),menu=async(a,x)=>{await pg.click(`[data-m="${a}"]`);await pg.click(`#lista button:has-text("${x}")`);await pg.waitForTimeout(50);await pronto()},a=x=>pg.click(`[data-a=${x}]`);
- await pg.click('#tm-abrir');await foto('1-inicio');
+ const semMenus=!(await pg.$('#tela-menus'));ok('na aba comum não abre sozinha',semMenus);const tb=await pg.title();await pg.click('#tm-abrir');ok('nome e ícone da América',await pg.title()==='América Elétrica'&&(await pg.getAttribute('link[rel=icon]','href')).startsWith('data:image/png'));await foto('1-inicio');
  await menu('Movimento','Orçamento');
  ok('abre no orçamento mais novo',await pg.inputValue('#ono')==='2105',await pg.inputValue('#ono'));
  ok('desconto geral do balcão entra na conta',await t('.liq b')==='28,00',await t('.liq b'));ok('atendente aparece',await pg.$eval('#oat',e=>e.selectedOptions[0].text)==='Ana Exemplo');
@@ -86,7 +86,7 @@ const P=Array.from({length:130},(_,i)=>({id:1000+i,nome:i===5?'<img src=x onerro
  await pg.fill('#k_doc','529.982.247-25');await a('gravar');await pronto();ok('cadastra cliente',posts[2]&&posts[2].tipo==='F'&&posts[2].nome==='Cliente Novo',posts[2]);
  await menu('Cadastros','Fabricantes');ok('item sem tela avisa',/ainda não tem/.test(await av()));
  await menu('Movimento','Orçamento');await a('inclusao');await pg.click('[data-m=Cadastros]');await pg.click('#lista button:has-text("Clientes")');ok('trocar de tela pergunta antes',await pg.$('#perg[open]'));await pg.click('#sim');await pg.waitForTimeout(80);
- await pg.click('#normal');ok('volta ao Bling',!(await pg.$('#tela-menus'))&&await pg.isVisible('#tm-abrir'));await pg.click('#tm-abrir');ok('abre de novo',await pg.isVisible('#menu'));
+ await pg.click('#normal');ok('devolve o nome do Bling',await pg.title()===tb);ok('volta ao Bling',!(await pg.$('#tela-menus'))&&await pg.isVisible('#tm-abrir'));await pg.click('#tm-abrir');ok('abre de novo',await pg.isVisible('#menu'));
  ok('uma consulta por vez no Bling',await pg.evaluate(()=>max)===1);
  for(const [w,h] of [[1366,768],[1280,650]]){await pg.setViewportSize({width:w,height:h});for(const [m,x] of [['Movimento','Orçamento'],['Produtos','Cadastro de Produtos'],['Cadastros','Clientes']]){await menu(m,x);const s=await pg.evaluate(()=>{const r=document.querySelector('#tela-menus').shadowRoot,b=r.querySelector('.bot').getBoundingClientRect();return[b.bottom<=innerHeight+1,r.querySelector('.app').scrollWidth<=innerWidth]});ok(x+' cabe em '+w+'x'+h,s[0]&&s[1],s)}}
  ok('sem erro na página',!erros.length,erros);await b.close();console.log(ruins?ruins+' FALHA(S)':'tudo certo');
